@@ -231,7 +231,7 @@ Claude는 외부 프로세스라 HTTP POST로 훅을 받지만, OpenRouter 엔�
 | ------------------------------ | ------- | ---------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | 설계 문서 작성                 | ✅ 완료 | 2026-06-26 | `b10922b`       | 동작 모드/통합 방식 확정. `docs/openrouter-agents-plan.md`                                                                                  |
 | M1 — 뼈대 + 단일 에이전트      | ✅ 완료 | 2026-06-26 | `openrouter-M1` | 엔진→broadcast→WS 파이프라인 검증 PASS(7/7, 모의 SSE). 실제 키 입력 시 캐릭터가 읽기→타이핑(스트리밍)→완료 대기. `server.test.ts` 회귀 없음 |
-| M2 — 다중 에이전트 + 모델 매핑 | ⬜ 대기 | —          | `openrouter-M2` | 성공 기준: 모델별 캐릭터 동시 작업                                                                                                          |
+| M2 — 다중 에이전트 + 모델 매핑 | ✅ 완료 | 2026-06-26 | `openrouter-M2` | 동시성 상한+시차 스폰+에러 격리. 모의 6/6 PASS, 실제 키로 Gemini/Phi/Mistral 3모델 동시 작업 확인                                           |
 | M3 — 웹 UI 제어                | ⬜ 대기 | —          | `openrouter-M3` | 성공 기준: 브라우저에서 키 입력·에이전트 생성·시작/정지                                                                                     |
 | M4 — 다듬기 (비용/협업)        | ⬜ 대기 | —          | `openrouter-M4` | 성공 기준: 비용 카운터 + 안정화                                                                                                             |
 
@@ -298,6 +298,40 @@ node dist/cli.js --port 3100
 - `npm run check-types` 통과, 신규/수정 파일 lint 통과.
 - 유일하게 남은 것: 사람 눈으로 브라우저 픽셀 캐릭터 애니메이션 육안 확인(메시지 계약은 webview가 그리는 그대로라 사실상 확정).
 - `npm run test:server`의 12개 실패는 이 **Windows 환경의 기존 이슈**(테스트의 HOME 오버라이드가 `os.homedir()`=USERPROFILE를 못 바꿔 발생하는 ENOENT). 내가 수정한 코드(`server.test.ts` 14/14)와는 무관. CI가 정식 기준.
+
+---
+
+## 5.7 M2 결과물 & 실행 방법
+
+**무엇이 추가됐나 (전부 가산적, 신규 의존성 0)**
+
+- 엔진에 **동시성 세마포어**(`maxConcurrent`, 기본 4) — N개 에이전트가 OpenRouter를 동시에 때리지 않게 in-flight 모델 호출 수를 제한. 슬롯 대기 중에도 캐릭터는 타이핑 애니메이션 유지.
+- **시차 스폰**(`SPAWN_STAGGER_MS`, 700ms) — 캐릭터가 하나씩 등장해 자리 배정·스폰 효과가 깔끔.
+- **에이전트별 에러 격리** — 한 모델이 실패해도 나머지는 계속 동작(각 `runAgent` try/catch).
+- `cli.ts`에 **다중 에이전트 env 파서** — 여러 모델을 캐릭터에 매핑.
+
+**실행 (여러 모델 동시에)**
+
+```bash
+npm run build   # 또는: node esbuild.js && npm run build:webview
+
+# name=model 콤마 구분 (= 구분자라 모델의 :free 접미사 보존됨)
+OPENROUTER_API_KEY="sk-or-..." \
+OPENROUTER_AGENTS="Gemini=google/gemini-2.5-flash, Phi=microsoft/phi-4, Mistral=mistralai/mistral-small-3.2-24b-instruct" \
+OPENROUTER_MAX_CONCURRENT=3 OPENROUTER_MAX_TURNS=3 \
+node dist/cli.js --port 3100
+# 이름 생략(bare model)도 가능 → 모델명에서 자동 작명: "meta-llama/llama-3.3-70b-instruct" → "Llama"
+```
+
+추가 env: `OPENROUTER_AGENTS`(다중), `OPENROUTER_MAX_CONCURRENT`. (단일 실행은 M1의 `OPENROUTER_MODEL`/`OPENROUTER_AGENT_NAME` 그대로 동작.)
+
+**검증 메모**
+
+- 모의 SSE로 6/6 PASS: 4명 생성·전원 완료·동시성 상한(max in-flight 2)·시차(~700ms)·매핑·`:free` 보존.
+- ✅ 실제 키로 Gemini/Phi/Mistral 3모델 동시 실행, 각자 다른 실제 응답 확인.
+- `check-types` / lint 통과.
+
+**남은 한계 (M3)**: 에이전트 구성은 아직 env로만 → M3에서 웹 UI(키 입력·에이전트 CRUD·시작/정지)로 이동.
 
 ---
 

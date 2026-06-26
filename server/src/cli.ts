@@ -23,7 +23,11 @@ import {
 import type { AssetCache } from './clientMessageHandler.js';
 import { FileStateAdapter } from './fileStateAdapter.js';
 import { claudeProvider, copyHookScript } from './providers/index.js';
-import { DEFAULT_MAX_TURNS, DEFAULT_MODEL } from './providers/openrouter/constants.js';
+import {
+  DEFAULT_MAX_CONCURRENT,
+  DEFAULT_MAX_TURNS,
+  DEFAULT_MODEL,
+} from './providers/openrouter/constants.js';
 import { OpenRouterEngine } from './providers/openrouter/openRouterEngine.js';
 import { PixelAgentsServer } from './server.js';
 
@@ -54,6 +58,53 @@ Options:
     }
   }
   return args;
+}
+
+// ── OpenRouter agent config from env (M2) ─────────────────────
+
+interface ParsedAgent {
+  name: string;
+  model: string;
+}
+
+/** Derive a friendly display name from a model id, e.g. 'microsoft/phi-4' -> 'Phi'. */
+function nameFromModel(model: string): string {
+  const seg = model.split('/').pop() ?? model;
+  const base = seg.split(/[-:]/)[0] || seg;
+  return base.charAt(0).toUpperCase() + base.slice(1);
+}
+
+/**
+ * Build the agent list from env:
+ *   OPENROUTER_AGENTS="Nova=google/gemini-2.5-flash, Phi=microsoft/phi-4, meta-llama/llama-3.3-70b-instruct"
+ *     - comma-separated entries; each is `name=model` or a bare `model` (name auto-derived).
+ *     - `=` is the separator (not `:`) so model suffixes like `:free` are preserved.
+ *   Fallback (single agent): OPENROUTER_AGENT_NAME + OPENROUTER_MODEL.
+ */
+function parseAgentsEnv(defaultModel: string): ParsedAgent[] {
+  const raw = process.env.OPENROUTER_AGENTS?.trim();
+  if (raw) {
+    const agents: ParsedAgent[] = [];
+    for (const entry of raw.split(',')) {
+      const item = entry.trim();
+      if (!item) continue;
+      const eq = item.indexOf('=');
+      if (eq >= 0) {
+        const name = item.slice(0, eq).trim();
+        const model = item.slice(eq + 1).trim();
+        if (model) agents.push({ name: name || nameFromModel(model), model });
+      } else {
+        agents.push({ name: nameFromModel(item), model: item });
+      }
+    }
+    if (agents.length > 0) return agents;
+  }
+  return [
+    {
+      name: process.env.OPENROUTER_AGENT_NAME ?? 'Nova',
+      model: process.env.OPENROUTER_MODEL ?? defaultModel,
+    },
+  ];
 }
 
 // ── Main ──────────────────────────────────────────────────────
@@ -105,28 +156,32 @@ async function main(): Promise<void> {
     let openRouterEngine: OpenRouterEngine | undefined;
     const openRouterKey = process.env.OPENROUTER_API_KEY;
     if (openRouterKey) {
-      const model = process.env.OPENROUTER_MODEL ?? DEFAULT_MODEL;
       const maxTurns = process.env.OPENROUTER_MAX_TURNS
         ? parseInt(process.env.OPENROUTER_MAX_TURNS, 10)
         : DEFAULT_MAX_TURNS;
+      const maxConcurrent = process.env.OPENROUTER_MAX_CONCURRENT
+        ? parseInt(process.env.OPENROUTER_MAX_CONCURRENT, 10)
+        : DEFAULT_MAX_CONCURRENT;
+      const task =
+        process.env.OPENROUTER_TASK ?? 'Briefly outline how you would build a simple TODO web app.';
+      const parsed = parseAgentsEnv(DEFAULT_MODEL);
       openRouterEngine = new OpenRouterEngine(store, {
         apiKey: openRouterKey,
         maxTurns,
-        agents: [
-          {
-            name: process.env.OPENROUTER_AGENT_NAME ?? 'Nova',
-            model,
-            systemPrompt:
-              'You are a focused software engineer working in a small pixel-art office. ' +
-              'Answer concisely in a few sentences.',
-            task:
-              process.env.OPENROUTER_TASK ??
-              'Briefly outline how you would build a simple TODO web app.',
-          },
-        ],
+        maxConcurrent,
+        agents: parsed.map((a) => ({
+          name: a.name,
+          model: a.model,
+          systemPrompt:
+            `You are ${a.name}, a focused software engineer working in a small pixel-art office ` +
+            `(running on the ${a.model} model). Answer concisely in a few sentences.`,
+          task,
+        })),
       });
+      const summary = parsed.map((a) => `${a.name}→${a.model}`).join(', ');
       console.log(
-        `[Pixel Agents] OpenRouter engine enabled (model: ${model}, maxTurns: ${maxTurns})`,
+        `[Pixel Agents] OpenRouter engine enabled (${parsed.length} agent(s): ${summary}; ` +
+          `maxTurns: ${maxTurns}, maxConcurrent: ${maxConcurrent})`,
       );
     } else {
       console.log('[Pixel Agents] OPENROUTER_API_KEY not set — OpenRouter agents disabled');

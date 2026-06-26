@@ -18,10 +18,12 @@
 import type { AgentStateStore } from '../../agentStateStore.js';
 import type { AgentState } from '../../types.js';
 import {
+  DEFAULT_MAX_CONCURRENT,
   DEFAULT_MAX_TURNS,
   MAX_OUTPUT_TOKENS,
   OPENROUTER_PROVIDER_ID,
   READ_PHASE_MS,
+  SPAWN_STAGGER_MS,
   TURN_DELAY_MS,
 } from './constants.js';
 import type { ChatMessage } from './openRouterClient.js';
@@ -45,6 +47,8 @@ export interface OpenRouterEngineOptions {
   maxTurns?: number;
   /** Delay between turns (ms). Default TURN_DELAY_MS. */
   turnDelayMs?: number;
+  /** Max simultaneous in-flight model calls across all agents. Default DEFAULT_MAX_CONCURRENT. */
+  maxConcurrent?: number;
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -55,6 +59,40 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
       resolve();
     });
   });
+}
+
+/**
+ * Minimal async semaphore. Caps how many model calls run at once so N agents
+ * don't all hammer OpenRouter (and trip rate limits) simultaneously.
+ */
+class Semaphore {
+  private active = 0;
+  private waiters: Array<() => void> = [];
+  constructor(private readonly max: number) {}
+
+  async run<T>(fn: () => Promise<T>): Promise<T> {
+    await this.acquire();
+    try {
+      return await fn();
+    } finally {
+      this.release();
+    }
+  }
+
+  private async acquire(): Promise<void> {
+    if (this.active < this.max) {
+      this.active++;
+      return;
+    }
+    await new Promise<void>((resolve) => this.waiters.push(resolve));
+    this.active++;
+  }
+
+  private release(): void {
+    this.active--;
+    const next = this.waiters.shift();
+    if (next) next();
+  }
 }
 
 /** Build a minimal AgentState for a hooks-only (no transcript) OpenRouter agent. */
@@ -92,23 +130,29 @@ export class OpenRouterEngine {
   private started = false;
   private readonly abort = new AbortController();
   private readonly agentIds: number[] = [];
+  private readonly semaphore: Semaphore;
 
   constructor(
     private readonly store: AgentStateStore,
     private readonly options: OpenRouterEngineOptions,
-  ) {}
+  ) {
+    this.semaphore = new Semaphore(options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT);
+  }
 
   /**
    * Called when a viewer connects (webviewReady). Idempotent: starts each agent
    * exactly once. Creating the agent here (after layoutLoaded has been sent on this
    * connection) guarantees the live `agentCreated` broadcast renders correctly.
+   *
+   * Agents are spawned with a stagger so seats assign cleanly and spawn effects
+   * don't all fire on the same frame; the model-call concurrency cap is separate.
    */
   onViewerReady(): void {
     if (this.started) return;
     this.started = true;
-    for (const config of this.options.agents) {
-      void this.runAgent(config);
-    }
+    this.options.agents.forEach((config, index) => {
+      void this.runAgent(config, index * SPAWN_STAGGER_MS);
+    });
   }
 
   /** Stop all loops and remove agent characters. */
@@ -122,7 +166,12 @@ export class OpenRouterEngine {
 
   // ── Per-agent loop ──────────────────────────────────────────
 
-  private async runAgent(config: OpenRouterAgentConfig): Promise<void> {
+  private async runAgent(config: OpenRouterAgentConfig, spawnDelayMs = 0): Promise<void> {
+    if (spawnDelayMs > 0) {
+      await sleep(spawnDelayMs, this.abort.signal);
+      if (this.abort.signal.aborted) return;
+    }
+
     const id = this.store.nextAgentId.current++;
     this.agentIds.push(id);
 
@@ -187,15 +236,17 @@ export class OpenRouterEngine {
       status: `${config.name} is responding…`,
     });
 
-    const result = await streamChat(
-      {
+    // Gate the model call through the shared semaphore so N agents don't all
+    // hit OpenRouter at once. The character keeps its typing animation while it
+    // waits for a slot, so a queued agent still looks busy.
+    const result = await this.semaphore.run(() =>
+      streamChat({
         apiKey: this.options.apiKey,
         model: config.model,
         messages,
         maxTokens: MAX_OUTPUT_TOKENS,
         signal: this.abort.signal,
-      },
-      // Token deltas could drive a live label later; for M1 we just stream to completion.
+      }),
     );
 
     this.store.broadcast({ type: 'agentToolDone', id, toolId: genId });

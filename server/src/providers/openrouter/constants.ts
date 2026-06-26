@@ -40,3 +40,11 @@ export const TURN_DELAY_MS = 15000;
 export const DEFAULT_MAX_TURNS = 3;
 /** Cap output tokens per turn to keep cost low during the demo. */
 export const MAX_OUTPUT_TOKENS = 200;
+
+// ── Multi-agent (M2) ───────────────────────────────────────────
+
+/** Max simultaneous in-flight model calls across all agents (env OPENROUTER_MAX_CONCURRENT overrides). */
+export const DEFAULT_MAX_CONCURRENT = 4;
+/** Delay between spawning each agent character so seats assign cleanly and spawn
+ *  effects stagger instead of colliding (ms). */
+export const SPAWN_STAGGER_MS = 700;
