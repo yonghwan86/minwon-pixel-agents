@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
+import type { OpenRouterAgentInfo } from '../../../core/src/messages.js';
 import { playDoneSound, playPermissionSound, setSoundEnabled } from '../notificationSound.js';
 import type { OfficeState } from '../office/engine/officeState.js';
 import { setFloorSprites } from '../office/floorTiles.js';
@@ -72,6 +73,7 @@ interface ExtensionMessageState {
   hooksEnabled: boolean;
   setHooksEnabled: (v: boolean) => void;
   hooksInfoShown: boolean;
+  openRouter: { hasKey: boolean; agents: OpenRouterAgentInfo[] };
 }
 
 function saveAgentSeats(os: OfficeState): void {
@@ -109,6 +111,10 @@ export function useExtensionMessages(
   const [alwaysShowLabels, setAlwaysShowLabels] = useState(false);
   const [hooksEnabled, setHooksEnabled] = useState(true);
   const [hooksInfoShown, setHooksInfoShown] = useState(true);
+  const [openRouter, setOpenRouter] = useState<{ hasKey: boolean; agents: OpenRouterAgentInfo[] }>({
+    hasKey: false,
+    agents: [],
+  });
 
   // Track whether initial layout has been loaded (ref to avoid re-render)
   const layoutReadyRef = useRef(false);
@@ -553,6 +559,11 @@ export function useExtensionMessages(
       } else if (msg.type === 'agentTokenUsage') {
         const id = msg.id as number;
         os.setAgentTokens(id, msg.inputTokens as number, msg.outputTokens as number);
+      } else if (msg.type === 'openRouterState') {
+        setOpenRouter({
+          hasKey: msg.hasKey === true,
+          agents: Array.isArray(msg.agents) ? (msg.agents as OpenRouterAgentInfo[]) : [],
+        });
       }
     };
     const unsubscribe = transport.onMessage(handler);
@@ -581,5 +592,6 @@ export function useExtensionMessages(
     hooksEnabled,
     setHooksEnabled,
     hooksInfoShown,
+    openRouter,
   };
 }

@@ -4,6 +4,7 @@ import type { LoadedAssets, LoadedCharacterSprites, LoadedPetSprites } from './a
 import { readConfig, writeConfig } from './configPersistence.js';
 import { readLayoutFromFile, writeLayoutToFile } from './layoutPersistence.js';
 import { claudeProvider } from './providers/index.js';
+import type { OpenRouterController } from './providers/openrouter/openRouterEngine.js';
 
 type WsSend = (message: Record<string, unknown>) => void;
 
@@ -30,6 +31,8 @@ export interface ClientMessageContext {
    *  Used by the OpenRouter engine to create agents live (so the `agentCreated`
    *  broadcast arrives after layoutLoaded and renders correctly). */
   onViewerReady?: () => void;
+  /** OpenRouter control surface (API key + agent CRUD + start/stop). */
+  openRouter?: OpenRouterController;
 }
 
 // ── Setting key constants (mirror adapters/vscode/constants.ts) ──
@@ -126,6 +129,36 @@ export function handleClientMessage(
       send({ type: 'externalAssetDirectoriesUpdated', dirs: cfg.externalAssetDirectories });
       break;
     }
+
+    // ── OpenRouter control (M3) ──
+    case 'setOpenRouterKey':
+      ctx.openRouter?.setApiKey(typeof msg.key === 'string' ? msg.key : '');
+      break;
+
+    case 'addOpenRouterAgent': {
+      const name = (msg.name as string | undefined)?.trim();
+      const model = (msg.model as string | undefined)?.trim();
+      if (!name || !model) break;
+      ctx.openRouter?.addAgent({
+        name,
+        model,
+        systemPrompt: msg.systemPrompt as string | undefined,
+        task: msg.task as string | undefined,
+      });
+      break;
+    }
+
+    case 'removeOpenRouterAgent':
+      if (typeof msg.key === 'string') ctx.openRouter?.removeAgent(msg.key);
+      break;
+
+    case 'startOpenRouterAgent':
+      if (typeof msg.key === 'string') ctx.openRouter?.startAgent(msg.key);
+      break;
+
+    case 'stopOpenRouterAgent':
+      if (typeof msg.key === 'string') ctx.openRouter?.stopAgent(msg.key);
+      break;
 
     default:
       // focusAgent, exportLayout, importLayout
@@ -224,6 +257,11 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
     externalAgents,
   });
 
-  // 7. Notify viewer-ready listeners (e.g. OpenRouter engine creates agents live now).
+  // 7. OpenRouter control-panel state (key presence + agent list) for this client.
+  if (ctx.openRouter) {
+    send(ctx.openRouter.getStateMessage());
+  }
+
+  // 8. Notify viewer-ready listeners (e.g. OpenRouter engine creates agents live now).
   ctx.onViewerReady?.();
 }

@@ -10,6 +10,7 @@ import type { AgentStateStore } from './agentStateStore.js';
 import type { AssetCache, SetHooksEnabledSideEffect } from './clientMessageHandler.js';
 import { handleClientMessage } from './clientMessageHandler.js';
 import { HOOK_API_PREFIX, MAX_HOOK_BODY_SIZE } from './constants.js';
+import type { OpenRouterController } from './providers/openrouter/openRouterEngine.js';
 import type { AgentState } from './types.js';
 
 /** Options for creating the HTTP + WebSocket server. */
@@ -36,6 +37,8 @@ export interface HttpServerOptions {
   onSetHooksEnabled?: SetHooksEnabledSideEffect;
   /** Invoked once per client after the initial snapshot (OpenRouter engine hook). */
   onViewerReady?: () => void;
+  /** OpenRouter control surface for client-message dispatch. */
+  openRouter?: OpenRouterController;
 }
 
 /** Result of createHttpServer(). */
@@ -191,6 +194,7 @@ function registerWebSocketRoute(app: FastifyInstance, options: HttpServerOptions
           cache: options.assetCache ?? null,
           onSetHooksEnabled: options.onSetHooksEnabled,
           onViewerReady: options.onViewerReady,
+          openRouter: options.openRouter,
         });
       } catch {
         // Malformed JSON, ignore

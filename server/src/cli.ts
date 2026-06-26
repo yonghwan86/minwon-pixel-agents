@@ -29,6 +29,10 @@ import {
   DEFAULT_MODEL,
 } from './providers/openrouter/constants.js';
 import { OpenRouterEngine } from './providers/openrouter/openRouterEngine.js';
+import {
+  readOpenRouterConfig,
+  writeOpenRouterConfig,
+} from './providers/openrouter/openRouterPersistence.js';
 import { PixelAgentsServer } from './server.js';
 
 // ── Argument parsing ──────────────────────────────────────────
@@ -75,11 +79,13 @@ function nameFromModel(model: string): string {
 }
 
 /**
- * Build the agent list from env:
+ * Build the agent list from env (returns [] when no agent env vars are set):
  *   OPENROUTER_AGENTS="Nova=google/gemini-2.5-flash, Phi=microsoft/phi-4, meta-llama/llama-3.3-70b-instruct"
  *     - comma-separated entries; each is `name=model` or a bare `model` (name auto-derived).
  *     - `=` is the separator (not `:`) so model suffixes like `:free` are preserved.
- *   Fallback (single agent): OPENROUTER_AGENT_NAME + OPENROUTER_MODEL.
+ *   Single agent: OPENROUTER_AGENT_NAME and/or OPENROUTER_MODEL.
+ * These env agents are ephemeral (auto-started, never persisted) — the web UI owns
+ * the persisted agent list.
  */
 function parseAgentsEnv(defaultModel: string): ParsedAgent[] {
   const raw = process.env.OPENROUTER_AGENTS?.trim();
@@ -99,12 +105,12 @@ function parseAgentsEnv(defaultModel: string): ParsedAgent[] {
     }
     if (agents.length > 0) return agents;
   }
-  return [
-    {
-      name: process.env.OPENROUTER_AGENT_NAME ?? 'Nova',
-      model: process.env.OPENROUTER_MODEL ?? defaultModel,
-    },
-  ];
+  const model = process.env.OPENROUTER_MODEL?.trim();
+  const name = process.env.OPENROUTER_AGENT_NAME?.trim();
+  if (model || name) {
+    return [{ name: name ?? nameFromModel(model ?? defaultModel), model: model ?? defaultModel }];
+  }
+  return [];
 }
 
 // ── Main ──────────────────────────────────────────────────────
@@ -150,42 +156,48 @@ async function main(): Promise<void> {
       runtime.handleHookEvent(providerId, event);
     });
 
-    // ── OpenRouter engine (M1) ──
-    // Enabled only when OPENROUTER_API_KEY is set. Drives API-backed agent
-    // characters through the same broadcast pipeline as Claude hooks.
-    let openRouterEngine: OpenRouterEngine | undefined;
-    const openRouterKey = process.env.OPENROUTER_API_KEY;
-    if (openRouterKey) {
-      const maxTurns = process.env.OPENROUTER_MAX_TURNS
-        ? parseInt(process.env.OPENROUTER_MAX_TURNS, 10)
-        : DEFAULT_MAX_TURNS;
-      const maxConcurrent = process.env.OPENROUTER_MAX_CONCURRENT
-        ? parseInt(process.env.OPENROUTER_MAX_CONCURRENT, 10)
-        : DEFAULT_MAX_CONCURRENT;
-      const task =
-        process.env.OPENROUTER_TASK ?? 'Briefly outline how you would build a simple TODO web app.';
-      const parsed = parseAgentsEnv(DEFAULT_MODEL);
-      openRouterEngine = new OpenRouterEngine(store, {
-        apiKey: openRouterKey,
-        maxTurns,
-        maxConcurrent,
-        agents: parsed.map((a) => ({
-          name: a.name,
-          model: a.model,
-          systemPrompt:
-            `You are ${a.name}, a focused software engineer working in a small pixel-art office ` +
-            `(running on the ${a.model} model). Answer concisely in a few sentences.`,
-          task,
-        })),
-      });
-      const summary = parsed.map((a) => `${a.name}→${a.model}`).join(', ');
-      console.log(
-        `[Pixel Agents] OpenRouter engine enabled (${parsed.length} agent(s): ${summary}; ` +
-          `maxTurns: ${maxTurns}, maxConcurrent: ${maxConcurrent})`,
-      );
-    } else {
-      console.log('[Pixel Agents] OPENROUTER_API_KEY not set — OpenRouter agents disabled');
+    // ── OpenRouter engine (M3) ──
+    // Always created so the web UI can set a key and manage agents at runtime.
+    // Seeded from ~/.pixel-agents/openrouter.json; env vars (key/agents) layer on
+    // top as ephemeral overrides (auto-started, never written back to disk).
+    const maxTurns = process.env.OPENROUTER_MAX_TURNS
+      ? parseInt(process.env.OPENROUTER_MAX_TURNS, 10)
+      : DEFAULT_MAX_TURNS;
+    const maxConcurrent = process.env.OPENROUTER_MAX_CONCURRENT
+      ? parseInt(process.env.OPENROUTER_MAX_CONCURRENT, 10)
+      : DEFAULT_MAX_CONCURRENT;
+    const defaultTask =
+      process.env.OPENROUTER_TASK ?? 'Briefly outline how you would build a simple TODO web app.';
+
+    const openRouterEngine: OpenRouterEngine = new OpenRouterEngine(store, {
+      maxTurns,
+      maxConcurrent,
+      defaultTask,
+      onConfigChange: () => writeOpenRouterConfig(openRouterEngine.getPersistConfig()),
+    });
+
+    // 1) Seed persisted config (UI-managed agents + saved key).
+    const persisted = readOpenRouterConfig();
+    openRouterEngine.seedApiKey(persisted.apiKey);
+    openRouterEngine.seed(persisted.agents.map((a) => ({ ...a })));
+
+    // 2) Layer env overrides (ephemeral): key + auto-started agents for M1/M2 demos.
+    if (process.env.OPENROUTER_API_KEY) {
+      openRouterEngine.seedApiKey(process.env.OPENROUTER_API_KEY);
     }
+    const envAgents = parseAgentsEnv(DEFAULT_MODEL);
+    if (envAgents.length > 0) {
+      openRouterEngine.seed(
+        envAgents.map((a) => ({ name: a.name, model: a.model, autoStart: true, ephemeral: true })),
+      );
+    }
+
+    const keyStatus = persisted.apiKey || process.env.OPENROUTER_API_KEY ? 'key set' : 'no key yet';
+    console.log(
+      `[Pixel Agents] OpenRouter engine ready (${keyStatus}; ` +
+        `${persisted.agents.length} saved + ${envAgents.length} env agent(s); ` +
+        `maxTurns: ${maxTurns}, maxConcurrent: ${maxConcurrent})`,
+    );
 
     // onSetHooksEnabled side effect: install/uninstall hooks when user toggles in UI.
     // Captures config from the outer scope after server.start().
@@ -214,7 +226,8 @@ async function main(): Promise<void> {
       staticDir,
       assetCache,
       onSetHooksEnabled,
-      onViewerReady: () => openRouterEngine?.onViewerReady(),
+      onViewerReady: () => openRouterEngine.onViewerReady(),
+      openRouter: openRouterEngine,
     });
     currentConfig = { port: config.port, token: config.token };
 
@@ -249,7 +262,7 @@ async function main(): Promise<void> {
     // ── Graceful shutdown ──
     function shutdown(): void {
       console.log('\nShutting down...');
-      openRouterEngine?.dispose();
+      openRouterEngine.dispose();
       runtime.dispose();
       server.stop();
       process.exit(0);

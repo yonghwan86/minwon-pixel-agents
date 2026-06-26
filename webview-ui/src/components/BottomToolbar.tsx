@@ -12,6 +12,8 @@ interface BottomToolbarProps {
   onToggleEditMode: () => void;
   isSettingsOpen: boolean;
   onToggleSettings: () => void;
+  isOpenRouterOpen: boolean;
+  onToggleOpenRouter: () => void;
   workspaceFolders: WorkspaceFolder[];
 }
 
@@ -21,6 +23,8 @@ export function BottomToolbar({
   onToggleEditMode,
   isSettingsOpen,
   onToggleSettings,
+  isOpenRouterOpen,
+  onToggleOpenRouter,
   workspaceFolders,
 }: BottomToolbarProps) {
   const [isFolderPickerOpen, setIsFolderPickerOpen] = useState(false);
@@ -126,6 +130,13 @@ export function BottomToolbar({
         title="Edit office layout"
       >
         Layout
+      </Button>
+      <Button
+        variant={isOpenRouterOpen ? 'active' : 'default'}
+        onClick={onToggleOpenRouter}
+        title="OpenRouter agents (API-driven)"
+      >
+        AI Agents
       </Button>
       <Button
         variant={isSettingsOpen ? 'active' : 'default'}

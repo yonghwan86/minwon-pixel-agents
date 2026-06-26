@@ -113,6 +113,8 @@ components:
         - $ref: '#/components/schemas/WorkspaceFolders'
         # Diagnostics
         - $ref: '#/components/schemas/AgentDiagnostics'
+        # OpenRouter (API-driven agents)
+        - $ref: '#/components/schemas/OpenRouterState'
       discriminator: type
 
     ClientMessage:
@@ -135,6 +137,12 @@ components:
         - $ref: '#/components/schemas/AddExternalAssetDirectory'
         - $ref: '#/components/schemas/RemoveExternalAssetDirectory'
         - $ref: '#/components/schemas/RequestDiagnostics'
+        # OpenRouter (API-driven agents)
+        - $ref: '#/components/schemas/SetOpenRouterKey'
+        - $ref: '#/components/schemas/AddOpenRouterAgent'
+        - $ref: '#/components/schemas/RemoveOpenRouterAgent'
+        - $ref: '#/components/schemas/StartOpenRouterAgent'
+        - $ref: '#/components/schemas/StopOpenRouterAgent'
       discriminator: type
 
     # ── Server message variants ────────────────────────────────────
@@ -975,3 +983,108 @@ components:
           type: string
         frame:
           type: integer
+
+    # ── OpenRouter (API-driven agents) ─────────────────────────────
+
+    OpenRouterAgentInfo:
+      description: Status of one OpenRouter agent config (running or stopped).
+      type: object
+      additionalProperties: false
+      required: [key, name, model, running]
+      properties:
+        key:
+          type: string
+          description: Stable per-config id (server-generated UUID).
+        name:
+          type: string
+        model:
+          type: string
+        running:
+          type: boolean
+          description: True when the agent loop is active and a character is present.
+        status:
+          type: string
+          description: Last known activity ('active' | 'waiting' | 'error' | 'stopped').
+        inputTokens:
+          type: integer
+        outputTokens:
+          type: integer
+
+    OpenRouterState:
+      description: |
+        Full OpenRouter control-panel state. Broadcast on any change and on
+        webviewReady. The API key itself is never sent to clients (only hasKey).
+      type: object
+      additionalProperties: false
+      required: [type, hasKey, agents]
+      properties:
+        type:
+          const: openRouterState
+        hasKey:
+          type: boolean
+          description: Whether an API key is currently stored on the server.
+        agents:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpenRouterAgentInfo'
+
+    SetOpenRouterKey:
+      description: Store (or clear) the OpenRouter API key on the server. Empty clears it.
+      type: object
+      additionalProperties: false
+      required: [type, key]
+      properties:
+        type:
+          const: setOpenRouterKey
+        key:
+          type: string
+
+    AddOpenRouterAgent:
+      description: Add a new OpenRouter agent config. Server assigns a key and persists it.
+      type: object
+      additionalProperties: false
+      required: [type, name, model]
+      properties:
+        type:
+          const: addOpenRouterAgent
+        name:
+          type: string
+        model:
+          type: string
+        systemPrompt:
+          type: string
+        task:
+          type: string
+
+    RemoveOpenRouterAgent:
+      description: Remove an OpenRouter agent config by key (stops it first if running).
+      type: object
+      additionalProperties: false
+      required: [type, key]
+      properties:
+        type:
+          const: removeOpenRouterAgent
+        key:
+          type: string
+
+    StartOpenRouterAgent:
+      description: Start an OpenRouter agent by key (spawns its character and loop).
+      type: object
+      additionalProperties: false
+      required: [type, key]
+      properties:
+        type:
+          const: startOpenRouterAgent
+        key:
+          type: string
+
+    StopOpenRouterAgent:
+      description: Stop a running OpenRouter agent by key (despawns its character).
+      type: object
+      additionalProperties: false
+      required: [type, key]
+      properties:
+        type:
+          const: stopOpenRouterAgent
+        key:
+          type: string

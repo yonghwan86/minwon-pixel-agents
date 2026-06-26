@@ -227,13 +227,13 @@ Claude는 외부 프로세스라 HTTP POST로 훅을 받지만, OpenRouter 엔�
 
 ### 진행 로그 표
 
-| 단계                           | 상태    | 완료일     | 커밋/태그       | 검증 결과 / 메모                                                                                                                            |
-| ------------------------------ | ------- | ---------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| 설계 문서 작성                 | ✅ 완료 | 2026-06-26 | `b10922b`       | 동작 모드/통합 방식 확정. `docs/openrouter-agents-plan.md`                                                                                  |
-| M1 — 뼈대 + 단일 에이전트      | ✅ 완료 | 2026-06-26 | `openrouter-M1` | 엔진→broadcast→WS 파이프라인 검증 PASS(7/7, 모의 SSE). 실제 키 입력 시 캐릭터가 읽기→타이핑(스트리밍)→완료 대기. `server.test.ts` 회귀 없음 |
-| M2 — 다중 에이전트 + 모델 매핑 | ✅ 완료 | 2026-06-26 | `openrouter-M2` | 동시성 상한+시차 스폰+에러 격리. 모의 6/6 PASS, 실제 키로 Gemini/Phi/Mistral 3모델 동시 작업 확인                                           |
-| M3 — 웹 UI 제어                | ⬜ 대기 | —          | `openrouter-M3` | 성공 기준: 브라우저에서 키 입력·에이전트 생성·시작/정지                                                                                     |
-| M4 — 다듬기 (비용/협업)        | ⬜ 대기 | —          | `openrouter-M4` | 성공 기준: 비용 카운터 + 안정화                                                                                                             |
+| 단계                           | 상태    | 완료일     | 커밋/태그       | 검증 결과 / 메모                                                                                                                                |
+| ------------------------------ | ------- | ---------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 설계 문서 작성                 | ✅ 완료 | 2026-06-26 | `b10922b`       | 동작 모드/통합 방식 확정. `docs/openrouter-agents-plan.md`                                                                                      |
+| M1 — 뼈대 + 단일 에이전트      | ✅ 완료 | 2026-06-26 | `openrouter-M1` | 엔진→broadcast→WS 파이프라인 검증 PASS(7/7, 모의 SSE). 실제 키 입력 시 캐릭터가 읽기→타이핑(스트리밍)→완료 대기. `server.test.ts` 회귀 없음     |
+| M2 — 다중 에이전트 + 모델 매핑 | ✅ 완료 | 2026-06-26 | `openrouter-M2` | 동시성 상한+시차 스폰+에러 격리. 모의 6/6 PASS, 실제 키로 Gemini/Phi/Mistral 3모델 동시 작업 확인                                               |
+| M3 — 웹 UI 제어                | ✅ 완료 | 2026-06-26 | `openrouter-M3` | AsyncAPI 6메시지 추가+생성+drift통과. 동적 add/start/stop/remove+키, openrouter.json 영속화, 웹 패널. 검증: M3b WS 10/10, M3c 실제 브라우저 7/7 |
+| M4 — 다듬기 (비용/협업)        | ⬜ 대기 | —          | `openrouter-M4` | 성공 기준: 비용 카운터 + 안정화                                                                                                                 |
 
 > 상태 표기: ⬜ 대기 / 🟡 진행중 / ✅ 완료 / 🔴 막힘(이유 메모)
 
@@ -332,6 +332,37 @@ node dist/cli.js --port 3100
 - `check-types` / lint 통과.
 
 **남은 한계 (M3)**: 에이전트 구성은 아직 env로만 → M3에서 웹 UI(키 입력·에이전트 CRUD·시작/정지)로 이동.
+
+---
+
+## 5.8 M3 결과물 & 실행 방법 (웹에서 전부 제어)
+
+**무엇이 추가됐나**
+
+- **프로토콜(M3a)**: AsyncAPI에 6개 메시지 추가 후 코드 생성(drift 통과).
+  - ClientMessage: `setOpenRouterKey`, `addOpenRouterAgent`, `removeOpenRouterAgent`, `startOpenRouterAgent`, `stopOpenRouterAgent`.
+  - ServerMessage: `openRouterState`(hasKey + 에이전트 목록·상태·토큰). **키 원문은 클라이언트로 안 보냄**.
+- **서버(M3b)**: 엔진을 동적 제어(키 설정·add·start·stop·remove)로 리팩터링. `~/.pixel-agents/openrouter.json`(mode 0600) 영속화. env 에이전트는 ephemeral(자동시작·미저장).
+- **웹 UI(M3c)**: 하단 툴바 **"AI Agents"** 버튼 → 모달. API 키 입력(마스킹)·저장, 에이전트 추가(이름+모델 드롭다운 7종/커스텀), 목록에서 Start/Stop/Remove + 상태·토큰 표시.
+
+**실행 (이제 터미널 env 불필요)**
+
+```bash
+npm run build
+node dist/cli.js --port 3100
+# 브라우저 http://127.0.0.1:3100 → "AI Agents" → 키 입력 → 에이전트 추가 → Start
+```
+
+(env 방식도 그대로 동작 — M1/M2의 `OPENROUTER_API_KEY`/`OPENROUTER_AGENTS`는 ephemeral 자동시작으로 계속 지원.)
+
+**검증 메모**
+
+- M3a: `asyncapi:generate`(61 모델) + `asyncapi:validate` + drift 통과.
+- M3b: WS로 키→추가→시작(캐릭터 생성)→정지(캐릭터 제거)→삭제 + openrouter.json 영속화 **10/10 PASS**.
+- M3c: 실제 chromium에서 모달 열기→키 저장→추가→Start(서버 스폰)→영속화 + 페이지 에러 0 **7/7 PASS**.
+- `npm run check-types` + 전체 `npm run lint`(서버+웹뷰, 픽셀 커스텀 룰 포함) 통과.
+
+**남은 한계 (M4)**: 비용(단가표) 표시 없음, 다중 탭 동시 접속 시 스냅샷 타이밍 이슈(기존), 스트리밍 토큰 라이브 라벨 없음 → M4에서.
 
 ---
 

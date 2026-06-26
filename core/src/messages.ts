@@ -34,7 +34,8 @@ export type ServerMessage =
   | SettingsLoaded
   | ExternalAssetDirectoriesUpdated
   | WorkspaceFolders
-  | AgentDiagnostics;
+  | AgentDiagnostics
+  | OpenRouterState;
 
 export type ClientMessage =
   | WebviewReady
@@ -54,7 +55,12 @@ export type ClientMessage =
   | OpenSessionsFolder
   | AddExternalAssetDirectory
   | RemoveExternalAssetDirectory
-  | RequestDiagnostics;
+  | RequestDiagnostics
+  | SetOpenRouterKey
+  | AddOpenRouterAgent
+  | RemoveOpenRouterAgent
+  | StartOpenRouterAgent
+  | StopOpenRouterAgent;
 
 export interface ProviderCapabilities {
   type: 'providerCapabilities';
@@ -279,6 +285,22 @@ export interface AgentDiagnostics {
   agents: Record<string, any>[];
 }
 
+export interface OpenRouterState {
+  type: 'openRouterState';
+  hasKey: boolean;
+  agents: OpenRouterAgentInfo[];
+}
+
+export interface OpenRouterAgentInfo {
+  key: string;
+  name: string;
+  model: string;
+  running: boolean;
+  status?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
 export interface WebviewReady {
   type: 'webviewReady';
 }
@@ -367,4 +389,32 @@ export interface RemoveExternalAssetDirectory {
 
 export interface RequestDiagnostics {
   type: 'requestDiagnostics';
+}
+
+export interface SetOpenRouterKey {
+  type: 'setOpenRouterKey';
+  key: string;
+}
+
+export interface AddOpenRouterAgent {
+  type: 'addOpenRouterAgent';
+  name: string;
+  model: string;
+  systemPrompt?: string;
+  task?: string;
+}
+
+export interface RemoveOpenRouterAgent {
+  type: 'removeOpenRouterAgent';
+  key: string;
+}
+
+export interface StartOpenRouterAgent {
+  type: 'startOpenRouterAgent';
+  key: string;
+}
+
+export interface StopOpenRouterAgent {
+  type: 'stopOpenRouterAgent';
+  key: string;
 }
