@@ -4,6 +4,7 @@ import { toMajorMinor } from './changelogData.js';
 import { BottomToolbar } from './components/BottomToolbar.js';
 import { ChangelogModal } from './components/ChangelogModal.js';
 import { ComplaintModal } from './components/ComplaintModal.js';
+import { ComplaintStatusPanel } from './components/ComplaintStatusPanel.js';
 import { DebugView } from './components/DebugView.js';
 import { EditActionBar } from './components/EditActionBar.js';
 import { MigrationNotice } from './components/MigrationNotice.js';
@@ -400,6 +401,8 @@ function App() {
         hasKey={openRouter.hasKey}
         state={complaint}
       />
+
+      <ComplaintStatusPanel state={complaint} onOpen={() => setIsComplaintOpen(true)} />
 
       {showMigrationNotice && (
         <MigrationNotice onDismiss={() => setMigrationNoticeDismissed(true)} />

@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import type { ComplaintPipelineState } from '../../../core/src/messages.js';
 import { MODEL_PRESETS } from '../modelPresets.js';
 import { transport } from '../transport/index.js';
+import { getBanner, roleStatusClass, roleStatusLabel, STEP_NUM } from './complaintStatus.js';
 import { Button } from './ui/Button.js';
 import { Modal } from './ui/Modal.js';
 
@@ -14,54 +15,6 @@ interface ComplaintModalProps {
 }
 
 type RoleId = 'classify' | 'classifyVerify' | 'answer' | 'answerVerify';
-
-const STAGE_LABEL: Record<string, string> = {
-  idle: '대기',
-  classify: '① 분석·분류',
-  classifyVerify: '② 분류 검증',
-  answer: '③ 답변 생성',
-  answerVerify: '④ 답변 검증',
-  done: '완료',
-};
-
-const STEP_NUM: Record<string, string> = {
-  classify: '①',
-  classifyVerify: '②',
-  answer: '③',
-  answerVerify: '④',
-};
-
-function roleStatusLabel(status: string | undefined): string {
-  switch (status) {
-    case 'active':
-      return '진행중…';
-    case 'pass':
-      return '통과';
-    case 'fail':
-      return '불합격';
-    case 'done':
-      return '완료';
-    case 'error':
-      return '오류';
-    default:
-      return '대기';
-  }
-}
-
-function roleStatusClass(status: string | undefined): string {
-  switch (status) {
-    case 'active':
-      return 'border-accent text-accent-bright';
-    case 'pass':
-    case 'done':
-      return 'border-border text-accent-bright';
-    case 'fail':
-    case 'error':
-      return 'border-border text-warning';
-    default:
-      return 'border-border text-text-muted';
-  }
-}
 
 const inputClass =
   'bg-active-bg border-2 border-border rounded-none px-8 py-4 text-sm text-text w-full';
@@ -110,32 +63,14 @@ export function ComplaintModal({ isOpen, onClose, hasKey, state }: ComplaintModa
 
   const done = state.stage === 'done';
   const isComplete = state.finalState === '완료';
-  const bannerClass = done
-    ? isComplete
-      ? 'border-accent text-accent-bright'
-      : state.finalState === '오류'
-        ? 'border-border text-warning'
-        : 'border-border text-text'
-    : state.running
-      ? 'border-accent text-accent-bright'
-      : 'border-border text-text-muted';
-
-  const bannerText = done
-    ? isComplete
-      ? '✅ 완료 — 최종 답변이 확정되었습니다'
-      : state.finalState === '오류'
-        ? '❌ 오류 — 처리 중 문제가 발생했습니다'
-        : '⚠️ 검토필요 — 검증을 통과하지 못해 사람 확인이 필요합니다'
-    : state.running
-      ? `⏳ 처리 중 — ${STAGE_LABEL[state.stage] ?? state.stage} · 시도 ${state.attempt ?? 1}`
-      : '대기 중 — 아래 “처리 시작”을 누르세요';
+  const banner = getBanner(state);
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="민원 처리 파이프라인" className="min-w-160">
       {/* Big status banner */}
       <div className="px-10 py-4">
-        <div className={`border-2 rounded-none px-8 py-6 text-base ${bannerClass}`}>
-          {bannerText}
+        <div className={`border-2 rounded-none px-8 py-6 text-base ${banner.className}`}>
+          {banner.text}
         </div>
       </div>
 
