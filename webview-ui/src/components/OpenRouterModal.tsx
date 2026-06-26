@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import type { OpenRouterAgentInfo } from '../../../core/src/messages.js';
 import { MODEL_PRESETS } from '../modelPresets.js';
+import { estimateCostUsd, formatCostUsd } from '../pricing.js';
 import { transport } from '../transport/index.js';
 import { Button } from './ui/Button.js';
 import { Modal } from './ui/Modal.js';
@@ -104,11 +105,18 @@ export function OpenRouterModal({ isOpen, onClose, hasKey, agents }: OpenRouterM
               <div className="overflow-hidden">
                 <div className="text-sm text-text truncate">
                   {a.name}{' '}
-                  {a.running && <span className="text-2xs text-accent-bright">● {a.status}</span>}
+                  {a.status === 'error' ? (
+                    <span className="text-2xs text-warning">⚠ 오류</span>
+                  ) : (
+                    a.running && <span className="text-2xs text-accent-bright">● {a.status}</span>
+                  )}
                 </div>
                 <div className="text-2xs text-text-muted truncate" title={a.model}>
                   {a.model}
-                  {(a.outputTokens ?? 0) > 0 && ` · ${a.inputTokens}/${a.outputTokens} tok`}
+                  {(a.outputTokens ?? 0) > 0 &&
+                    ` · ${a.inputTokens}/${a.outputTokens} tok · ${formatCostUsd(
+                      estimateCostUsd(a.model, a.inputTokens ?? 0, a.outputTokens ?? 0),
+                    )}`}
                 </div>
               </div>
               <div className="flex items-center gap-4 shrink-0">

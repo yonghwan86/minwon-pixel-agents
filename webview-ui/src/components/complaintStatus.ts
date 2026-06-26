@@ -1,6 +1,7 @@
 /** Shared labels + status helpers for the complaint pipeline (modal + side panel). */
 
 import type { ComplaintPipelineState } from '../../../core/src/messages.js';
+import { estimateCostUsd } from '../pricing.js';
 
 export const STAGE_LABEL: Record<string, string> = {
   idle: '대기',
@@ -79,4 +80,18 @@ export function getBanner(state: ComplaintPipelineState): { text: string; classN
     };
   }
   return { text: '대기 중 — “처리 시작”을 누르세요', className: 'border-border text-text-muted' };
+}
+
+/** Sum the estimated USD cost across all roles. null if every role is unpriced/zero. */
+export function complaintTotalCost(state: ComplaintPipelineState): number | null {
+  let total = 0;
+  let any = false;
+  for (const r of state.roles ?? []) {
+    const c = estimateCostUsd(r.model, r.inputTokens ?? 0, r.outputTokens ?? 0);
+    if (c !== null) {
+      total += c;
+      any = true;
+    }
+  }
+  return any ? total : null;
 }

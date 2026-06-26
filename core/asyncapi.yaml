@@ -1111,6 +1111,10 @@ components:
         status:
           type: string
           description: Live status ('idle' | 'active' | 'pass' | 'fail' | 'done').
+        inputTokens:
+          type: integer
+        outputTokens:
+          type: integer
 
     ComplaintVerdict:
       description: A verification step's outcome.

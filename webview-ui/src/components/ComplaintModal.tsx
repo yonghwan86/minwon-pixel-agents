@@ -2,8 +2,15 @@ import { useMemo, useState } from 'react';
 
 import type { ComplaintPipelineState } from '../../../core/src/messages.js';
 import { MODEL_PRESETS } from '../modelPresets.js';
+import { estimateCostUsd, formatCostUsd } from '../pricing.js';
 import { transport } from '../transport/index.js';
-import { getBanner, roleStatusClass, roleStatusLabel, STEP_NUM } from './complaintStatus.js';
+import {
+  complaintTotalCost,
+  getBanner,
+  roleStatusClass,
+  roleStatusLabel,
+  STEP_NUM,
+} from './complaintStatus.js';
 import { Button } from './ui/Button.js';
 import { Modal } from './ui/Modal.js';
 
@@ -91,6 +98,22 @@ export function ComplaintModal({ isOpen, onClose, hasKey, state }: ComplaintModa
         ))}
       </div>
 
+      {/* Cost estimate */}
+      {(() => {
+        const total = complaintTotalCost(state);
+        const tok = (state.roles ?? []).reduce(
+          (s, r) => s + (r.inputTokens ?? 0) + (r.outputTokens ?? 0),
+          0,
+        );
+        if (tok === 0) return null;
+        return (
+          <div className="px-10 pb-4 text-xs text-text-muted">
+            누적 토큰 {tok.toLocaleString()} · 예상 비용{' '}
+            <span className="text-accent-bright">{formatCostUsd(total)}</span>
+          </div>
+        );
+      })()}
+
       {/* Config: per-role model + retry + start */}
       <div className="px-10 py-4 border-t border-border">
         <div className="text-xs text-text-muted mb-4">단계별 모델 (생성↔검증 교차)</div>
@@ -111,6 +134,11 @@ export function ComplaintModal({ isOpen, onClose, hasKey, state }: ComplaintModa
                 </option>
               ))}
             </select>
+            <span className="text-2xs text-text-muted w-160 shrink-0 text-right">
+              {(r.outputTokens ?? 0) > 0
+                ? `${(r.inputTokens ?? 0) + (r.outputTokens ?? 0)} tok · ${formatCostUsd(estimateCostUsd(r.model, r.inputTokens ?? 0, r.outputTokens ?? 0))}`
+                : ''}
+            </span>
           </div>
         ))}
         <div className="flex items-center gap-8 mt-4">

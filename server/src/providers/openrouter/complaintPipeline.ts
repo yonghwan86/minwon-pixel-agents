@@ -335,6 +335,15 @@ export class ComplaintPipeline implements ComplaintController {
       signal: this.abort.signal,
     });
 
+    // Accumulate token usage on the role (drives the cost estimate in the UI).
+    if (result.usage) {
+      const role = this.state.roles?.find((r) => r.id === roleId);
+      if (role) {
+        role.inputTokens = (role.inputTokens ?? 0) + (result.usage.prompt_tokens ?? 0);
+        role.outputTokens = (role.outputTokens ?? 0) + (result.usage.completion_tokens ?? 0);
+      }
+    }
+
     this.store.broadcast({ type: 'agentToolDone', id, toolId });
     this.store.broadcast({ type: 'agentToolsClear', id });
     this.store.broadcast({ type: 'agentStatus', id, status: 'waiting', awaitingInput: true });

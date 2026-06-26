@@ -329,6 +329,8 @@ export interface ComplaintRoleInfo {
   label: string;
   model: string;
   status?: string;
+  inputTokens?: number;
+  outputTokens?: number;
 }
 
 export interface WebviewReady {
