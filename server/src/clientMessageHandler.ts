@@ -26,6 +26,10 @@ export interface ClientMessageContext {
   cache: AssetCache | null;
   /** Install/uninstall hooks side effect. Needs server url+token known only to cli.ts. */
   onSetHooksEnabled?: SetHooksEnabledSideEffect;
+  /** Called once per client connection after the initial snapshot is sent.
+   *  Used by the OpenRouter engine to create agents live (so the `agentCreated`
+   *  broadcast arrives after layoutLoaded and renders correctly). */
+  onViewerReady?: () => void;
 }
 
 // ── Setting key constants (mirror adapters/vscode/constants.ts) ──
@@ -219,4 +223,7 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
     folderNames,
     externalAgents,
   });
+
+  // 7. Notify viewer-ready listeners (e.g. OpenRouter engine creates agents live now).
+  ctx.onViewerReady?.();
 }

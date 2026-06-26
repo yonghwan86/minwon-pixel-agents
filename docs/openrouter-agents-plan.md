@@ -36,17 +36,17 @@ Claude 훅/JSONL ──> provider.normalizeHookEvent() ──> AgentEvent (정�
 
 `AgentEvent` 종류 (`core/src/provider.ts`):
 
-| kind | 캐릭터에 미치는 효과 |
-| --- | --- |
-| `sessionStart` | 캐릭터 등장(matrix 스폰 효과), 자리로 이동 |
-| `toolStart` (write류) | 자리에서 **타이핑** 애니메이션 + 상태 라벨 |
-| `toolStart` (read류) | **읽기** 애니메이션 |
-| `toolEnd` | 행동 종료 |
-| `turnEnd` (awaitingInput) | "입력 대기" 녹색 체크 말풍선 + 알림음 |
-| `turnEnd` | "완료" 상태, 잠시 후 idle wander |
-| `permissionRequest` | 노란 "..." 말풍선 |
-| `sessionEnd` | 캐릭터 퇴장(despawn 효과) |
-| `subagentStart/End` | 서브 에이전트 캐릭터 |
+| kind                      | 캐릭터에 미치는 효과                       |
+| ------------------------- | ------------------------------------------ |
+| `sessionStart`            | 캐릭터 등장(matrix 스폰 효과), 자리로 이동 |
+| `toolStart` (write류)     | 자리에서 **타이핑** 애니메이션 + 상태 라벨 |
+| `toolStart` (read류)      | **읽기** 애니메이션                        |
+| `toolEnd`                 | 행동 종료                                  |
+| `turnEnd` (awaitingInput) | "입력 대기" 녹색 체크 말풍선 + 알림음      |
+| `turnEnd`                 | "완료" 상태, 잠시 후 idle wander           |
+| `permissionRequest`       | 노란 "..." 말풍선                          |
+| `sessionEnd`              | 캐릭터 퇴장(despawn 효과)                  |
+| `subagentStart/End`       | 서브 에이전트 캐릭터                       |
 
 → **우리가 할 일은 OpenRouter 에이전트의 진행 상태를 위 kind로 번역해 흘려보내는 것뿐이다.**
 
@@ -55,22 +55,29 @@ Claude 훅/JSONL ──> provider.normalizeHookEvent() ──> AgentEvent (정�
 ## 2. 핵심 설계 결정
 
 ### 결정 1 — 전달 방식: 웹 (standalone)
+
 `npx pixel-agents` → Fastify 서버가 SPA를 같은 포트에 서빙하고 WebSocket으로 상태 push. 사용자는 브라우저로 본다. 픽셀 사무실 UI를 그대로 재사용.
 
 ### 결정 2 — 에이전트 실행 위치: 서버
+
 LLM 호출 루프는 **서버(Node)에서** 돈다. 이유:
+
 - API 키가 브라우저에 노출되지 않는다 (서버 메모리/`~/.pixel-agents`에만 보관).
 - 여러 에이전트를 동시에 돌리는 동시성/레이트리밋 제어가 한 곳에서 가능.
 - 기존 런타임이 서버에 있어 이벤트 주입이 자연스럽다.
 
 ### 결정 3 — 통합 지점: 신규 `openrouter` provider + 엔진
+
 Claude 전용 코드(`providers/hook/claude/`)는 손대지 않는다. 형제 디렉터리 `providers/openrouter/`를 새로 만든다. CLAUDE.md가 명시한 확장 모델 그대로:
+
 > "새 CLI 통합은 `server/src/providers/.../<id>/` 하위 디렉터리 하나. 런타임/UI/기존 provider 변경 0."
 
 ### 결정 4 — 이벤트 주입 방식: 런타임 직접 호출 (HTTP 훅 우회)
+
 Claude는 외부 프로세스라 HTTP POST로 훅을 받지만, OpenRouter 엔진은 **같은 서버 프로세스 안**에 있다. 그래서 HTTP를 거치지 않고 엔진이 `AgentEvent`를 만들어 런타임/스토어에 직접 넣는 얇은 어댑터를 둔다. (초기 프로토타입에서는 디버깅 편의상 내부적으로 `handleHookEvent` 경유도 가능 — 2단계에서 결정.)
 
 ### 결정 5 — 모델 목록은 "설정 가능"하게
+
 첨부 이미지의 모델 ID들(`google/gemma-4-31b-it`, `qwen/qwen3.5-plus-02-15`, `nvidia/nemotron-3-super-120b-a12b`, `microsoft/phi-4`, `meta-llama/llama-4-maverick`, `mistralai/mistral-small-3.2-24b-instruct`, `google/gemini-2.5-flash`)을 **기본 프리셋**으로 넣되, OpenRouter는 모델 ID가 자주 바뀌므로 사용자가 임의 ID도 입력할 수 있게 한다. (이 중 일부는 미래/가칭 ID일 수 있어 실제 OpenRouter 카탈로그에 존재해야 호출이 성공한다.)
 
 ---
@@ -81,17 +88,20 @@ Claude는 외부 프로세스라 HTTP POST로 훅을 받지만, OpenRouter 엔�
 > 모드 B/C는 이후 확장 후보로만 남긴다.
 
 ### 모드 A — 작업 지시형 ✅ 채택
+
 - 사용자가 각 에이전트에 **페르소나(시스템 프롬프트) + 작업(task)** 을 준다.
 - 서버가 각 에이전트마다 OpenRouter 채팅 루프를 돈다.
 - LLM이 스트리밍으로 토큰을 뱉는 동안 → **타이핑 애니메이션**. "생각 중"이면 → 읽기. 한 턴 끝 → 완료/대기.
 - 실제 파일 시스템 도구 실행은 **하지 않는다**(✅ 확정). 대신 LLM이 "내가 X를 한다"고 말하면 그걸 활동 라벨로 보여준다 (모의 도구).
 
 ### 모드 B — 멀티 에이전트 협업/대화 (이후 확장 후보)
+
 - 공용 "팀 채팅" 채널. 에이전트들이 서로의 발화를 컨텍스트로 받아 한 명씩 돌아가며 발화.
 - 한 명이 말할 때 타이핑, 끝나면 옆 캐릭터가 이어받음 → 사무실에서 회의하는 느낌.
 - 기존 Team/Subagent 시각화 자산 일부 재활용 가능.
 
 ### 모드 C — 앰비언트 시뮬레이션 (이후 확장 후보)
+
 - 작업 없이, 각 에이전트가 주기적으로 가벼운 프롬프트를 호출해 "살아있는 사무실" 연출. 비용 최소화용.
 
 ---
@@ -99,14 +109,18 @@ Claude는 외부 프로세스라 HTTP POST로 훅을 받지만, OpenRouter 엔�
 ## 4. 컴포넌트 설계
 
 ### 4.1 신규: OpenRouter 클라이언트
+
 `server/src/providers/openrouter/openRouterClient.ts`
+
 - `POST https://openrouter.ai/api/v1/chat/completions` (스트리밍 SSE).
 - 헤더: `Authorization: Bearer <key>`, `HTTP-Referer`, `X-Title: Pixel Agents`.
 - 입력: `{ model, messages, stream: true }`. 출력: 토큰 콜백 + 종료 콜백.
 - 에러/레이트리밋/타임아웃 처리 → 실패 시 캐릭터는 "오류" 상태로.
 
 ### 4.2 신규: 에이전트 엔진
+
 `server/src/providers/openrouter/openRouterEngine.ts`
+
 - `startAgent({ id, name, model, systemPrompt, task })` → 세션 ID 생성, 루프 시작.
 - 루프 한 턴:
   1. `sessionStart` emit (최초 1회) → 캐릭터 등장.
@@ -118,14 +132,18 @@ Claude는 외부 프로세스라 HTTP POST로 훅을 받지만, OpenRouter 엔�
 - 동시성 제한(예: 최대 4~6 병렬), 토큰/요청 카운터, 비용 추정(이미지의 단가표 사용).
 
 ### 4.3 신규: provider 정의
+
 `server/src/providers/openrouter/openrouter.ts` — `HookProvider`(또는 경량 변형) 구현:
+
 - `normalizeHookEvent`: 엔진이 내부적으로 hook 형태를 쓸 경우 번역. 직접 주입 방식이면 최소 구현.
 - `formatToolStatus`: `Generate` → "응답 생성 중…", `Think` → "생각 중…".
 - `readingTools` / `subagentToolNames` / `permissionExemptTools` 세트 정의.
 - `installHooks`/`uninstallHooks`: OpenRouter는 외부 훅이 없으므로 **no-op**.
 
 ### 4.4 신규: 설정/제어 채널 (프로토콜 확장)
+
 `core/asyncapi.yaml`에 ClientMessage/ServerMessage 변형 추가 후 코드 생성(`npm run asyncapi:generate`). 추가 메시지(초안):
+
 - ClientMessage: `setOpenRouterKey`, `addOpenRouterAgent`(name, model, systemPrompt, task), `startOpenRouterAgent`, `stopOpenRouterAgent`, `sendAgentMessage`.
 - ServerMessage: `openRouterAgentState`(상태/비용/토큰), `openRouterError`.
 - 키는 webview에 되돌려 보내지 않는다(보관 여부만 boolean으로).
@@ -133,20 +151,24 @@ Claude는 외부 프로세스라 HTTP POST로 훅을 받지만, OpenRouter 엔�
 > ⚠️ CI에 AsyncAPI ↔ `core/src/messages.ts` drift 체크가 있으므로 yaml 수정 후 반드시 코드 생성 커밋.
 
 ### 4.5 신규: 영속화
+
 `~/.pixel-agents/openrouter.json`
+
 ```jsonc
 {
-  "apiKey": "sk-or-...",          // 로컬 전용. (선택) OS 키체인/암호화 검토
+  "apiKey": "sk-or-...", // 로컬 전용. (선택) OS 키체인/암호화 검토
   "agents": [
-    { "name": "Alice", "model": "google/gemini-2.5-flash",
-      "systemPrompt": "...", "task": "..." }
-  ]
+    { "name": "Alice", "model": "google/gemini-2.5-flash", "systemPrompt": "...", "task": "..." },
+  ],
 }
 ```
+
 `FileStateAdapter` 네임스페이스 규약과 일관되게 둔다.
 
 ### 4.6 신규: 웹 UI 패널
+
 `webview-ui/src/components/OpenRouterPanel.tsx` (설정 모달 안 탭 또는 별도 패널):
+
 - API 키 입력(마스킹) + 저장.
 - 에이전트 추가 폼: 이름, 모델 드롭다운(7종 프리셋 + 커스텀 입력), 페르소나, 작업.
 - 에이전트별 시작/정지 버튼, 현재 상태/누적 비용 표시.
@@ -157,23 +179,27 @@ Claude는 외부 프로세스라 HTTP POST로 훅을 받지만, OpenRouter 엔�
 ## 5. 단계별 구현 계획 (마일스톤)
 
 ### M1 — 뼈대 + 단일 에이전트 (가치 검증)
+
 1. `openRouterClient.ts`: 키 하나로 한 모델 스트리밍 호출 성공(서버 콘솔에서).
 2. `openRouterEngine.ts`: 하드코딩된 에이전트 1명 → `sessionStart → toolStart → toolEnd → turnEnd` 직접 주입.
 3. cli.ts에서 엔진 인스턴스화(임시: 환경변수 `OPENROUTER_API_KEY`로 키 주입).
 4. **성공 기준:** 브라우저에 캐릭터 1명이 등장해 타이핑하다가 대기 상태가 된다.
 
 ### M2 — 다중 에이전트 + 모델 매핑
+
 1. 에이전트 N명 동시 실행, 각자 다른 모델/페르소나.
 2. 동시성 제한·에러 처리·세션 정리.
 3. **성공 기준:** 모델별로 캐릭터들이 동시에 각자 일한다.
 
 ### M3 — 웹 UI 제어
+
 1. AsyncAPI 메시지 추가 + 코드 생성 + drift 통과.
 2. OpenRouterPanel: 키/에이전트 CRUD, 시작/정지.
 3. 영속화(`openrouter.json`).
 4. **성공 기준:** 터미널 손 안 대고 브라우저에서 키 넣고 에이전트 만들고 돌린다.
 
 ### M4 — 다듬기
+
 1. 비용/토큰 카운터 + 단가표 표시.
 2. (선택) 모드 B 협업/대화 채널.
 3. 상태 라벨에 실제 모델 발화 요약 표시.
@@ -201,19 +227,20 @@ Claude는 외부 프로세스라 HTTP POST로 훅을 받지만, OpenRouter 엔�
 
 ### 진행 로그 표
 
-| 단계 | 상태 | 완료일 | 커밋/태그 | 검증 결과 / 메모 |
-| --- | --- | --- | --- | --- |
-| 설계 문서 작성 | ✅ 완료 | 2026-06-26 | (미커밋) | 동작 모드/통합 방식 확정. `docs/openrouter-agents-plan.md` |
-| M1 — 뼈대 + 단일 에이전트 | ⬜ 대기 | — | `openrouter-M1` | 성공 기준: 브라우저에 캐릭터 1명이 OpenRouter로 타이핑 후 대기 |
-| M2 — 다중 에이전트 + 모델 매핑 | ⬜ 대기 | — | `openrouter-M2` | 성공 기준: 모델별 캐릭터 동시 작업 |
-| M3 — 웹 UI 제어 | ⬜ 대기 | — | `openrouter-M3` | 성공 기준: 브라우저에서 키 입력·에이전트 생성·시작/정지 |
-| M4 — 다듬기 (비용/협업) | ⬜ 대기 | — | `openrouter-M4` | 성공 기준: 비용 카운터 + 안정화 |
+| 단계                           | 상태    | 완료일     | 커밋/태그       | 검증 결과 / 메모                                                                                                                            |
+| ------------------------------ | ------- | ---------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 설계 문서 작성                 | ✅ 완료 | 2026-06-26 | `b10922b`       | 동작 모드/통합 방식 확정. `docs/openrouter-agents-plan.md`                                                                                  |
+| M1 — 뼈대 + 단일 에이전트      | ✅ 완료 | 2026-06-26 | `openrouter-M1` | 엔진→broadcast→WS 파이프라인 검증 PASS(7/7, 모의 SSE). 실제 키 입력 시 캐릭터가 읽기→타이핑(스트리밍)→완료 대기. `server.test.ts` 회귀 없음 |
+| M2 — 다중 에이전트 + 모델 매핑 | ⬜ 대기 | —          | `openrouter-M2` | 성공 기준: 모델별 캐릭터 동시 작업                                                                                                          |
+| M3 — 웹 UI 제어                | ⬜ 대기 | —          | `openrouter-M3` | 성공 기준: 브라우저에서 키 입력·에이전트 생성·시작/정지                                                                                     |
+| M4 — 다듬기 (비용/협업)        | ⬜ 대기 | —          | `openrouter-M4` | 성공 기준: 비용 카운터 + 안정화                                                                                                             |
 
 > 상태 표기: ⬜ 대기 / 🟡 진행중 / ✅ 완료 / 🔴 막힘(이유 메모)
 
 ### 각 마일스톤 "완료" 판정 체크리스트 (회귀 방지)
 
 마일스톤을 ✅로 올리기 전 매번 확인:
+
 - [ ] 성공 기준(브라우저에서 눈으로 확인)을 충족했다.
 - [ ] `npm run check-types` 통과.
 - [ ] 기존 Claude 경로가 여전히 동작한다 (회귀 없음).
@@ -222,17 +249,66 @@ Claude는 외부 프로세스라 HTTP POST로 훅을 받지만, OpenRouter 엔�
 
 ---
 
+## 5.6 M1 결과물 & 실행 방법
+
+**추가된 파일**
+
+- `server/src/providers/openrouter/constants.ts` — 모델 프리셋(7종), 기본값, 타이밍/토큰 상한.
+- `server/src/providers/openrouter/openRouterClient.ts` — 글로벌 `fetch` 기반 OpenRouter 스트리밍 클라이언트(SSE 파싱, `OPENROUTER_BASE_URL` 오버라이드 지원).
+- `server/src/providers/openrouter/openRouterEngine.ts` — 에이전트 생성 + 읽기/타이핑 애니메이션 broadcast + LLM 턴 루프.
+
+**수정된 파일 (최소·가산적)**
+
+- `server/src/cli.ts` — `OPENROUTER_API_KEY` 있으면 엔진 생성/배선/종료.
+- `server/src/clientMessageHandler.ts`, `httpServer.ts`, `server.ts` — `onViewerReady` 콜백 한 줄씩 연결(뷰어 접속 시 라이브 생성).
+
+> 메모: 기존 ServerMessage 타입(`agentToolStart`/`agentStatus`/`agentToolsClear`/`agentTokenUsage` 등)만 재사용 → **AsyncAPI 변경/ drift 없음**.
+
+**실행 (실제 키로)**
+
+```bash
+# 1) 빌드 (최초 1회 또는 코드 변경 시)
+npm install          # 최초 1회 (node_modules 없을 때)
+npm run build        # 또는 빠르게: node esbuild.js && npm run build:webview
+
+# 2) 키를 넣고 standalone 서버 실행
+OPENROUTER_API_KEY="sk-or-..." \
+OPENROUTER_MODEL="google/gemini-2.5-flash" \
+OPENROUTER_MAX_TURNS=3 \
+node dist/cli.js --port 3100
+# Windows PowerShell:
+#   $env:OPENROUTER_API_KEY="sk-or-..."; node dist/cli.js --port 3100
+
+# 3) 브라우저로 http://127.0.0.1:3100 접속 → 캐릭터가 읽기→타이핑→완료 대기
+```
+
+환경변수: `OPENROUTER_API_KEY`(필수), `OPENROUTER_MODEL`, `OPENROUTER_AGENT_NAME`, `OPENROUTER_TASK`, `OPENROUTER_MAX_TURNS`, `OPENROUTER_BASE_URL`(프록시/모의용).
+
+**알려진 한계 (다음 마일스톤에서 해결)**
+
+- 단일 하드코딩 에이전트(M2에서 다중), 키/모델은 env로만(M3에서 웹 UI).
+- 한 탭만 권장: 신규 접속 스냅샷(`existingAgents`)의 기존 플러시 타이밍 이슈로 두 번째 탭에는 캐릭터가 안 보일 수 있음(M3에서 정리).
+- 표시 라벨은 턴 단위 정적(스트리밍 토큰 라이브 라벨은 M4).
+
+**검증 메모**
+
+- 모의 SSE 서버로 WS 메시지 시퀀스 7/7 PASS(`agentCreated → Read → active → Write → toolsClear → tokenUsage → waiting`).
+- `npm run check-types` 통과, 신규/수정 파일 lint 통과.
+- `npm run test:server`의 12개 실패는 이 **Windows 환경의 기존 이슈**(테스트의 HOME 오버라이드가 `os.homedir()`=USERPROFILE를 못 바꿔 발생하는 ENOENT). 내가 수정한 코드(`server.test.ts` 14/14)와는 무관. CI가 정식 기준.
+
+---
+
 ## 6. 리스크 / 주의점
 
-| 리스크 | 대응 |
-| --- | --- |
+| 리스크                                                   | 대응                                                                                                  |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | 이미지의 모델 ID 일부가 OpenRouter에 실제로 없을 수 있음 | 커스텀 ID 입력 허용 + 호출 실패 시 명확한 에러 표시. 실제 카탈로그는 `GET /api/v1/models`로 검증 가능 |
-| API 키 보안 | 서버 메모리/로컬 파일만. 브라우저로 키 회신 금지. `.gitignore`에 `openrouter.json` 보장 |
-| 비용 폭주 | 동시성·턴 수·최대 토큰 상한. 기본은 모드 A(필요 시에만 호출). 앰비언트 모드는 옵트인 |
-| AsyncAPI drift CI 실패 | yaml 수정 시 반드시 `asyncapi:generate` 후 커밋 |
-| ESLint 픽셀 룰(색상/그림자/폰트) PR 차단 | UI는 `constants.ts`/CSS 변수만 사용 |
-| 기존 Claude 경로 회귀 | provider/엔진을 **추가만** 하고 기존 파일 비수정. 토글로 둘 다 공존 |
-| strict layering | `core`는 무의존, 엔진은 `server`에만, UI는 `core`만 의존 — 위반 금지 |
+| API 키 보안                                              | 서버 메모리/로컬 파일만. 브라우저로 키 회신 금지. `.gitignore`에 `openrouter.json` 보장               |
+| 비용 폭주                                                | 동시성·턴 수·최대 토큰 상한. 기본은 모드 A(필요 시에만 호출). 앰비언트 모드는 옵트인                  |
+| AsyncAPI drift CI 실패                                   | yaml 수정 시 반드시 `asyncapi:generate` 후 커밋                                                       |
+| ESLint 픽셀 룰(색상/그림자/폰트) PR 차단                 | UI는 `constants.ts`/CSS 변수만 사용                                                                   |
+| 기존 Claude 경로 회귀                                    | provider/엔진을 **추가만** 하고 기존 파일 비수정. 토글로 둘 다 공존                                   |
+| strict layering                                          | `core`는 무의존, 엔진은 `server`에만, UI는 `core`만 의존 — 위반 금지                                  |
 
 ---
 

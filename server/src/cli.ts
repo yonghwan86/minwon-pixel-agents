@@ -23,6 +23,8 @@ import {
 import type { AssetCache } from './clientMessageHandler.js';
 import { FileStateAdapter } from './fileStateAdapter.js';
 import { claudeProvider, copyHookScript } from './providers/index.js';
+import { DEFAULT_MAX_TURNS, DEFAULT_MODEL } from './providers/openrouter/constants.js';
+import { OpenRouterEngine } from './providers/openrouter/openRouterEngine.js';
 import { PixelAgentsServer } from './server.js';
 
 // ── Argument parsing ──────────────────────────────────────────
@@ -97,6 +99,39 @@ async function main(): Promise<void> {
       runtime.handleHookEvent(providerId, event);
     });
 
+    // ── OpenRouter engine (M1) ──
+    // Enabled only when OPENROUTER_API_KEY is set. Drives API-backed agent
+    // characters through the same broadcast pipeline as Claude hooks.
+    let openRouterEngine: OpenRouterEngine | undefined;
+    const openRouterKey = process.env.OPENROUTER_API_KEY;
+    if (openRouterKey) {
+      const model = process.env.OPENROUTER_MODEL ?? DEFAULT_MODEL;
+      const maxTurns = process.env.OPENROUTER_MAX_TURNS
+        ? parseInt(process.env.OPENROUTER_MAX_TURNS, 10)
+        : DEFAULT_MAX_TURNS;
+      openRouterEngine = new OpenRouterEngine(store, {
+        apiKey: openRouterKey,
+        maxTurns,
+        agents: [
+          {
+            name: process.env.OPENROUTER_AGENT_NAME ?? 'Nova',
+            model,
+            systemPrompt:
+              'You are a focused software engineer working in a small pixel-art office. ' +
+              'Answer concisely in a few sentences.',
+            task:
+              process.env.OPENROUTER_TASK ??
+              'Briefly outline how you would build a simple TODO web app.',
+          },
+        ],
+      });
+      console.log(
+        `[Pixel Agents] OpenRouter engine enabled (model: ${model}, maxTurns: ${maxTurns})`,
+      );
+    } else {
+      console.log('[Pixel Agents] OPENROUTER_API_KEY not set — OpenRouter agents disabled');
+    }
+
     // onSetHooksEnabled side effect: install/uninstall hooks when user toggles in UI.
     // Captures config from the outer scope after server.start().
     let currentConfig: { port: number; token: string } | null = null;
@@ -124,6 +159,7 @@ async function main(): Promise<void> {
       staticDir,
       assetCache,
       onSetHooksEnabled,
+      onViewerReady: () => openRouterEngine?.onViewerReady(),
     });
     currentConfig = { port: config.port, token: config.token };
 
@@ -158,6 +194,7 @@ async function main(): Promise<void> {
     // ── Graceful shutdown ──
     function shutdown(): void {
       console.log('\nShutting down...');
+      openRouterEngine?.dispose();
       runtime.dispose();
       server.stop();
       process.exit(0);

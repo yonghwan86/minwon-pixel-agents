@@ -34,6 +34,8 @@ export interface HttpServerOptions {
   onHookEvent?: (providerId: string, event: Record<string, unknown>) => void;
   /** Invoked when setHooksEnabled is toggled via WebSocket. Standalone installs/uninstalls hooks here. */
   onSetHooksEnabled?: SetHooksEnabledSideEffect;
+  /** Invoked once per client after the initial snapshot (OpenRouter engine hook). */
+  onViewerReady?: () => void;
 }
 
 /** Result of createHttpServer(). */
@@ -188,6 +190,7 @@ function registerWebSocketRoute(app: FastifyInstance, options: HttpServerOptions
           runtime: options.runtime,
           cache: options.assetCache ?? null,
           onSetHooksEnabled: options.onSetHooksEnabled,
+          onViewerReady: options.onViewerReady,
         });
       } catch {
         // Malformed JSON, ignore
