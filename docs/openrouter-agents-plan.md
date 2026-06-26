@@ -292,8 +292,11 @@ node dist/cli.js --port 3100
 
 **검증 메모**
 
-- 모의 SSE 서버로 WS 메시지 시퀀스 7/7 PASS(`agentCreated → Read → active → Write → toolsClear → tokenUsage → waiting`).
+- ✅ **실제 OpenRouter 키로 end-to-end 검증 완료 (2026-06-26).** `google/gemini-2.5-flash`가 실제 응답("…MERN stack. React for the frontend, Node.js/Express…"), WS 시퀀스 `agentCreated → active → Read → Write → toolsClear → tokenUsage → waiting` 정상.
+- ✅ **프리셋 7개 모델 전부 OpenRouter 카탈로그에 실재 확인** (`GET /api/v1/models` 대조). 가칭 우려 해소.
+- 모의 SSE 서버로 WS 메시지 시퀀스 7/7 PASS도 별도 확인.
 - `npm run check-types` 통과, 신규/수정 파일 lint 통과.
+- 유일하게 남은 것: 사람 눈으로 브라우저 픽셀 캐릭터 애니메이션 육안 확인(메시지 계약은 webview가 그리는 그대로라 사실상 확정).
 - `npm run test:server`의 12개 실패는 이 **Windows 환경의 기존 이슈**(테스트의 HOME 오버라이드가 `os.homedir()`=USERPROFILE를 못 바꿔 발생하는 ENOENT). 내가 수정한 코드(`server.test.ts` 14/14)와는 무관. CI가 정식 기준.
 
 ---
