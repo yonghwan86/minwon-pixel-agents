@@ -86,6 +86,33 @@ function saveAgentSeats(os: OfficeState): void {
   transport.send({ type: 'saveAgentSeats', seats });
 }
 
+// ── Complaint pipeline: desk while working, lounge when done ──
+// The 4 pipeline characters (identified by folderName / role label) sit at the
+// left-side work desks while the pipeline runs, and walk to the right-side lounge
+// seats to "rest" when it finishes. We control placement actively rather than
+// relying on the default seat assignment (which may land them anywhere).
+const COMPLAINT_ROLE_LABELS = new Set(['분석·분류', '분류 검증', '답변 생성', '답변 검증']);
+const complaintLocation = { side: null as 'desk' | 'lounge' | null };
+
+function complaintRoleChars(os: OfficeState) {
+  return [...os.characters.values()].filter((c) => COMPLAINT_ROLE_LABELS.has(c.folderName ?? ''));
+}
+
+/** Seat the role characters on one half of the office (false = left/desks, true = right/lounge). */
+function seatComplaintChars(os: OfficeState, toRight: boolean): void {
+  const mid = os.getLayout().cols / 2;
+  const onWantedSide = (col: number | undefined) =>
+    col !== undefined && (toRight ? col >= mid : col < mid);
+  const free = [...os.seats.values()].filter((s) => !s.assigned && onWantedSide(s.seatCol));
+  let i = 0;
+  for (const ch of complaintRoleChars(os)) {
+    const curCol = ch.seatId ? os.seats.get(ch.seatId)?.seatCol : undefined;
+    if (onWantedSide(curCol)) continue; // already on the correct side
+    const target = free[i++];
+    if (target) os.reassignSeat(ch.id, target.uid);
+  }
+}
+
 export function useExtensionMessages(
   getOfficeState: () => OfficeState,
   onLayoutLoaded?: (layout: OfficeLayout) => void,
@@ -572,6 +599,14 @@ export function useExtensionMessages(
         });
       } else if (msg.type === 'complaintPipelineState') {
         setComplaint(msg as ComplaintPipelineState);
+        // Seat role characters at the desks while running, lounge when done.
+        if (msg.stage === 'done' && complaintLocation.side !== 'lounge') {
+          seatComplaintChars(os, true);
+          complaintLocation.side = 'lounge';
+        } else if (msg.running && msg.stage !== 'done' && complaintLocation.side !== 'desk') {
+          seatComplaintChars(os, false);
+          complaintLocation.side = 'desk';
+        }
       }
     };
     const unsubscribe = transport.onMessage(handler);

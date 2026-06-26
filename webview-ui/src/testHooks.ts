@@ -4,7 +4,13 @@ declare global {
   interface Window {
     __pixelAgentsTestHooks?: {
       playedSounds?: Array<{ kind: string; at: number }>;
-      getCharacters?: () => Array<{ id: number; matrixEffect: 'spawn' | 'despawn' | null }>;
+      getCharacters?: () => Array<{
+        id: number;
+        matrixEffect: 'spawn' | 'despawn' | null;
+        folderName?: string;
+        seatId?: string | null;
+        seatCol?: number | null;
+      }>;
       getPets?: () => Array<{
         id: string;
         name: string;
@@ -65,6 +71,9 @@ export function installTestHooks(officeStateRef: { current: OfficeState | null }
     return Array.from(os.characters.values()).map((ch) => ({
       id: ch.id,
       matrixEffect: ch.matrixEffect,
+      folderName: ch.folderName,
+      seatId: ch.seatId,
+      seatCol: ch.seatId ? (os.seats.get(ch.seatId)?.seatCol ?? null) : null,
     }));
   };
 
