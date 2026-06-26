@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import type { OpenRouterAgentInfo } from '../../../core/src/messages.js';
+import type { ComplaintPipelineState, OpenRouterAgentInfo } from '../../../core/src/messages.js';
 import { playDoneSound, playPermissionSound, setSoundEnabled } from '../notificationSound.js';
 import type { OfficeState } from '../office/engine/officeState.js';
 import { setFloorSprites } from '../office/floorTiles.js';
@@ -74,6 +74,7 @@ interface ExtensionMessageState {
   setHooksEnabled: (v: boolean) => void;
   hooksInfoShown: boolean;
   openRouter: { hasKey: boolean; agents: OpenRouterAgentInfo[] };
+  complaint: ComplaintPipelineState;
 }
 
 function saveAgentSeats(os: OfficeState): void {
@@ -114,6 +115,11 @@ export function useExtensionMessages(
   const [openRouter, setOpenRouter] = useState<{ hasKey: boolean; agents: OpenRouterAgentInfo[] }>({
     hasKey: false,
     agents: [],
+  });
+  const [complaint, setComplaint] = useState<ComplaintPipelineState>({
+    type: 'complaintPipelineState',
+    running: false,
+    stage: 'idle',
   });
 
   // Track whether initial layout has been loaded (ref to avoid re-render)
@@ -564,6 +570,8 @@ export function useExtensionMessages(
           hasKey: msg.hasKey === true,
           agents: Array.isArray(msg.agents) ? (msg.agents as OpenRouterAgentInfo[]) : [],
         });
+      } else if (msg.type === 'complaintPipelineState') {
+        setComplaint(msg as ComplaintPipelineState);
       }
     };
     const unsubscribe = transport.onMessage(handler);
@@ -593,5 +601,6 @@ export function useExtensionMessages(
     setHooksEnabled,
     hooksInfoShown,
     openRouter,
+    complaint,
   };
 }

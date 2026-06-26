@@ -20,12 +20,11 @@ import { randomUUID } from 'node:crypto';
 
 import type { OpenRouterAgentInfo } from '../../../../core/src/messages.js';
 import type { AgentStateStore } from '../../agentStateStore.js';
-import type { AgentState } from '../../types.js';
+import { makeApiAgentState } from './agentStateFactory.js';
 import {
   DEFAULT_MAX_CONCURRENT,
   DEFAULT_MAX_TURNS,
   MAX_OUTPUT_TOKENS,
-  OPENROUTER_PROVIDER_ID,
   READ_PHASE_MS,
   SPAWN_STAGGER_MS,
   TURN_DELAY_MS,
@@ -134,37 +133,6 @@ class Semaphore {
   }
 }
 
-/** Build a minimal AgentState for a hooks-only (no transcript) OpenRouter agent. */
-function makeAgentState(id: number, name: string): AgentState {
-  return {
-    id,
-    sessionId: `openrouter-${id}`,
-    isExternal: false,
-    projectDir: '',
-    jsonlFile: '',
-    fileOffset: 0,
-    lineBuffer: '',
-    activeToolIds: new Set(),
-    activeToolStatuses: new Map(),
-    activeToolNames: new Map(),
-    activeSubagentToolIds: new Map(),
-    activeSubagentToolNames: new Map(),
-    backgroundAgentToolIds: new Set(),
-    isWaiting: false,
-    permissionSent: false,
-    hadToolsInTurn: false,
-    lastDataAt: 0,
-    linesProcessed: 0,
-    seenUnknownRecordTypes: new Set(),
-    hookDelivered: true, // suppress any heuristic timers; engine drives everything
-    hooksOnly: true,
-    providerId: OPENROUTER_PROVIDER_ID,
-    folderName: name,
-    inputTokens: 0,
-    outputTokens: 0,
-  };
-}
-
 function truncate(text: string, max: number): string {
   const oneLine = text.replace(/\s+/g, ' ').trim();
   return oneLine.length > max ? `${oneLine.slice(0, max - 1)}…` : oneLine;
@@ -219,6 +187,11 @@ export class OpenRouterEngine implements OpenRouterController {
   }
 
   // ── Controller API (UI-driven) ──────────────────────────────
+
+  /** Current API key (shared with the complaint pipeline). */
+  getApiKey(): string {
+    return this.apiKey;
+  }
 
   setApiKey(key: string): void {
     this.apiKey = key.trim();
@@ -356,7 +329,7 @@ export class OpenRouterEngine implements OpenRouterController {
     entry.outputTokens = 0;
 
     // Spawns the character (agentAdded → agentCreated broadcast).
-    this.store.set(id, makeAgentState(id, entry.name));
+    this.store.set(id, makeApiAgentState(id, entry.name));
     console.log(`[OpenRouter] Agent ${id} "${entry.name}" started (model: ${entry.model})`);
 
     const maxTurns = this.options.maxTurns ?? DEFAULT_MAX_TURNS;

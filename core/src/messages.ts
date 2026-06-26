@@ -35,7 +35,8 @@ export type ServerMessage =
   | ExternalAssetDirectoriesUpdated
   | WorkspaceFolders
   | AgentDiagnostics
-  | OpenRouterState;
+  | OpenRouterState
+  | ComplaintPipelineState;
 
 export type ClientMessage =
   | WebviewReady
@@ -60,7 +61,8 @@ export type ClientMessage =
   | AddOpenRouterAgent
   | RemoveOpenRouterAgent
   | StartOpenRouterAgent
-  | StopOpenRouterAgent;
+  | StopOpenRouterAgent
+  | StartComplaintPipeline;
 
 export interface ProviderCapabilities {
   type: 'providerCapabilities';
@@ -301,6 +303,34 @@ export interface OpenRouterAgentInfo {
   outputTokens?: number;
 }
 
+export interface ComplaintPipelineState {
+  type: 'complaintPipelineState';
+  running: boolean;
+  stage: string;
+  attempt?: number;
+  maxRetries?: number;
+  finalState?: string;
+  complaint?: string;
+  classification?: string;
+  answer?: string;
+  verdicts?: ComplaintVerdict[];
+  roles?: ComplaintRoleInfo[];
+}
+
+export interface ComplaintVerdict {
+  stage: string;
+  pass: boolean;
+  feedback?: string;
+  attempt?: number;
+}
+
+export interface ComplaintRoleInfo {
+  id: string;
+  label: string;
+  model: string;
+  status?: string;
+}
+
 export interface WebviewReady {
   type: 'webviewReady';
 }
@@ -417,4 +447,18 @@ export interface StartOpenRouterAgent {
 export interface StopOpenRouterAgent {
   type: 'stopOpenRouterAgent';
   key: string;
+}
+
+export interface StartComplaintPipeline {
+  type: 'startComplaintPipeline';
+  retries?: number;
+  complaint?: string;
+  models?: ComplaintModels;
+}
+
+export interface ComplaintModels {
+  classify?: string;
+  classifyVerify?: string;
+  answer?: string;
+  answerVerify?: string;
 }

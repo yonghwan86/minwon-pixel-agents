@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import type { OpenRouterAgentInfo } from '../../../core/src/messages.js';
+import { MODEL_PRESETS } from '../modelPresets.js';
 import { transport } from '../transport/index.js';
 import { Button } from './ui/Button.js';
 import { Modal } from './ui/Modal.js';
@@ -11,17 +12,6 @@ interface OpenRouterModalProps {
   hasKey: boolean;
   agents: OpenRouterAgentInfo[];
 }
-
-/** Preset model catalog (mirrors server constants). Custom ids are also allowed. */
-const MODEL_PRESETS = [
-  'google/gemini-2.5-flash',
-  'nvidia/nemotron-3-super-120b-a12b',
-  'google/gemma-4-31b-it',
-  'microsoft/phi-4',
-  'meta-llama/llama-4-maverick',
-  'mistralai/mistral-small-3.2-24b-instruct',
-  'qwen/qwen3.5-plus-02-15',
-] as const;
 
 const CUSTOM = '__custom__';
 

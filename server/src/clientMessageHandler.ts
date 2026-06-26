@@ -4,6 +4,7 @@ import type { LoadedAssets, LoadedCharacterSprites, LoadedPetSprites } from './a
 import { readConfig, writeConfig } from './configPersistence.js';
 import { readLayoutFromFile, writeLayoutToFile } from './layoutPersistence.js';
 import { claudeProvider } from './providers/index.js';
+import type { ComplaintController } from './providers/openrouter/complaintPipeline.js';
 import type { OpenRouterController } from './providers/openrouter/openRouterEngine.js';
 
 type WsSend = (message: Record<string, unknown>) => void;
@@ -33,6 +34,8 @@ export interface ClientMessageContext {
   onViewerReady?: () => void;
   /** OpenRouter control surface (API key + agent CRUD + start/stop). */
   openRouter?: OpenRouterController;
+  /** Complaint pipeline control surface. */
+  complaint?: ComplaintController;
 }
 
 // ── Setting key constants (mirror adapters/vscode/constants.ts) ──
@@ -160,6 +163,15 @@ export function handleClientMessage(
       if (typeof msg.key === 'string') ctx.openRouter?.stopAgent(msg.key);
       break;
 
+    // ── Complaint pipeline (M3.5) ──
+    case 'startComplaintPipeline':
+      ctx.complaint?.start({
+        retries: typeof msg.retries === 'number' ? msg.retries : undefined,
+        complaint: typeof msg.complaint === 'string' ? msg.complaint : undefined,
+        models: (msg.models as Record<string, string> | undefined) ?? undefined,
+      });
+      break;
+
     default:
       // focusAgent, exportLayout, importLayout
       // require IDE-specific handling (not yet implemented for standalone)
@@ -260,6 +272,11 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   // 7. OpenRouter control-panel state (key presence + agent list) for this client.
   if (ctx.openRouter) {
     send(ctx.openRouter.getStateMessage());
+  }
+
+  // 7b. Complaint pipeline state for this client.
+  if (ctx.complaint) {
+    send(ctx.complaint.getStateMessage());
   }
 
   // 8. Notify viewer-ready listeners (e.g. OpenRouter engine creates agents live now).

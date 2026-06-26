@@ -23,6 +23,7 @@ import {
 import type { AssetCache } from './clientMessageHandler.js';
 import { FileStateAdapter } from './fileStateAdapter.js';
 import { claudeProvider, copyHookScript } from './providers/index.js';
+import { ComplaintPipeline } from './providers/openrouter/complaintPipeline.js';
 import {
   DEFAULT_MAX_CONCURRENT,
   DEFAULT_MAX_TURNS,
@@ -199,6 +200,9 @@ async function main(): Promise<void> {
         `maxTurns: ${maxTurns}, maxConcurrent: ${maxConcurrent})`,
     );
 
+    // ── Complaint pipeline (M3.5) — shares the engine's API key ──
+    const complaintPipeline = new ComplaintPipeline(store, () => openRouterEngine.getApiKey());
+
     // onSetHooksEnabled side effect: install/uninstall hooks when user toggles in UI.
     // Captures config from the outer scope after server.start().
     let currentConfig: { port: number; token: string } | null = null;
@@ -228,6 +232,7 @@ async function main(): Promise<void> {
       onSetHooksEnabled,
       onViewerReady: () => openRouterEngine.onViewerReady(),
       openRouter: openRouterEngine,
+      complaint: complaintPipeline,
     });
     currentConfig = { port: config.port, token: config.token };
 
@@ -262,6 +267,7 @@ async function main(): Promise<void> {
     // ── Graceful shutdown ──
     function shutdown(): void {
       console.log('\nShutting down...');
+      complaintPipeline.dispose();
       openRouterEngine.dispose();
       runtime.dispose();
       server.stop();

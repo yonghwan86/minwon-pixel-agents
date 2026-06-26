@@ -18,12 +18,37 @@ function getLayoutFilePath(): string {
   return path.join(os.homedir(), LAYOUT_FILE_DIR, LAYOUT_FILE_NAME);
 }
 
+/**
+ * A layout is malformed if its `tiles` array length doesn't match cols*rows.
+ * Such files (e.g. a truncated/corrupt save) would render missing-texture
+ * (magenta) tiles, so we reject them and fall back to the bundled default.
+ */
+function isValidLayout(layout: Record<string, unknown>): boolean {
+  const { cols, rows, tiles } = layout as {
+    cols?: unknown;
+    rows?: unknown;
+    tiles?: unknown;
+  };
+  if (typeof cols !== 'number' || typeof rows !== 'number' || !Array.isArray(tiles)) {
+    // No grid fields present — not our concern; let it pass.
+    return cols === undefined && rows === undefined && tiles === undefined ? true : false;
+  }
+  return cols > 0 && rows > 0 && tiles.length === cols * rows;
+}
+
 export function readLayoutFromFile(): Record<string, unknown> | null {
   const filePath = getLayoutFilePath();
   try {
     if (!fs.existsSync(filePath)) return null;
     const raw = fs.readFileSync(filePath, 'utf-8');
-    return JSON.parse(raw) as Record<string, unknown>;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!isValidLayout(parsed)) {
+      console.warn(
+        '[Pixel Agents] Saved layout is malformed (tiles length != cols*rows); using default',
+      );
+      return null;
+    }
+    return parsed;
   } catch (err) {
     console.error('[Pixel Agents] Failed to read layout file:', err);
     return null;

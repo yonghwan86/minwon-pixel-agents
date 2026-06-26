@@ -9,6 +9,7 @@ import type { AgentStateStore } from './agentStateStore.js';
 import type { AssetCache, SetHooksEnabledSideEffect } from './clientMessageHandler.js';
 import { SERVER_JSON_DIR, SERVER_JSON_NAME } from './constants.js';
 import { createHttpServer } from './httpServer.js';
+import type { ComplaintController } from './providers/openrouter/complaintPipeline.js';
 import type { OpenRouterController } from './providers/openrouter/openRouterEngine.js';
 
 /** Discovery file written to ~/.pixel-agents/server.json so hook scripts can find the server. */
@@ -73,6 +74,7 @@ export class PixelAgentsServer {
     onSetHooksEnabled?: SetHooksEnabledSideEffect;
     onViewerReady?: () => void;
     openRouter?: OpenRouterController;
+    complaint?: ComplaintController;
   }): Promise<ServerConfig> {
     // Check if another instance already has a server running
     const existing = this.readServerJson();
@@ -102,6 +104,7 @@ export class PixelAgentsServer {
       onSetHooksEnabled: options?.onSetHooksEnabled,
       onViewerReady: options?.onViewerReady,
       openRouter: options?.openRouter,
+      complaint: options?.complaint,
     });
 
     this.app = app;

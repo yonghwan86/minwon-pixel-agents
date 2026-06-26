@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toMajorMinor } from './changelogData.js';
 import { BottomToolbar } from './components/BottomToolbar.js';
 import { ChangelogModal } from './components/ChangelogModal.js';
+import { ComplaintModal } from './components/ComplaintModal.js';
 import { DebugView } from './components/DebugView.js';
 import { EditActionBar } from './components/EditActionBar.js';
 import { MigrationNotice } from './components/MigrationNotice.js';
@@ -83,6 +84,7 @@ function App() {
     setHooksEnabled,
     hooksInfoShown,
     openRouter,
+    complaint,
   } = useExtensionMessages(getOfficeState, editor.setLastSavedLayout, isEditDirty);
 
   // Show migration notice once layout reset is detected
@@ -92,6 +94,7 @@ function App() {
   const [isChangelogOpen, setIsChangelogOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isOpenRouterOpen, setIsOpenRouterOpen] = useState(false);
+  const [isComplaintOpen, setIsComplaintOpen] = useState(false);
   const [isHooksInfoOpen, setIsHooksInfoOpen] = useState(false);
   const [hooksTooltipDismissed, setHooksTooltipDismissed] = useState(false);
   const [isDebugMode, setIsDebugMode] = useState(false);
@@ -344,6 +347,8 @@ function App() {
         onToggleSettings={() => setIsSettingsOpen((v) => !v)}
         isOpenRouterOpen={isOpenRouterOpen}
         onToggleOpenRouter={() => setIsOpenRouterOpen((v) => !v)}
+        isComplaintOpen={isComplaintOpen}
+        onToggleComplaint={() => setIsComplaintOpen((v) => !v)}
         workspaceFolders={workspaceFolders}
       />
 
@@ -387,6 +392,13 @@ function App() {
         onClose={() => setIsOpenRouterOpen(false)}
         hasKey={openRouter.hasKey}
         agents={openRouter.agents}
+      />
+
+      <ComplaintModal
+        isOpen={isComplaintOpen}
+        onClose={() => setIsComplaintOpen(false)}
+        hasKey={openRouter.hasKey}
+        state={complaint}
       />
 
       {showMigrationNotice && (

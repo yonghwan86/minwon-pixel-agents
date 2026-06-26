@@ -14,6 +14,8 @@ interface BottomToolbarProps {
   onToggleSettings: () => void;
   isOpenRouterOpen: boolean;
   onToggleOpenRouter: () => void;
+  isComplaintOpen: boolean;
+  onToggleComplaint: () => void;
   workspaceFolders: WorkspaceFolder[];
 }
 
@@ -25,6 +27,8 @@ export function BottomToolbar({
   onToggleSettings,
   isOpenRouterOpen,
   onToggleOpenRouter,
+  isComplaintOpen,
+  onToggleComplaint,
   workspaceFolders,
 }: BottomToolbarProps) {
   const [isFolderPickerOpen, setIsFolderPickerOpen] = useState(false);
@@ -137,6 +141,13 @@ export function BottomToolbar({
         title="OpenRouter agents (API-driven)"
       >
         AI Agents
+      </Button>
+      <Button
+        variant={isComplaintOpen ? 'active' : 'default'}
+        onClick={onToggleComplaint}
+        title="민원 처리 파이프라인"
+      >
+        민원 처리
       </Button>
       <Button
         variant={isSettingsOpen ? 'active' : 'default'}

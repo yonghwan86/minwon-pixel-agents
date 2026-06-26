@@ -115,6 +115,8 @@ components:
         - $ref: '#/components/schemas/AgentDiagnostics'
         # OpenRouter (API-driven agents)
         - $ref: '#/components/schemas/OpenRouterState'
+        # Complaint pipeline (structured multi-agent workflow)
+        - $ref: '#/components/schemas/ComplaintPipelineState'
       discriminator: type
 
     ClientMessage:
@@ -143,6 +145,8 @@ components:
         - $ref: '#/components/schemas/RemoveOpenRouterAgent'
         - $ref: '#/components/schemas/StartOpenRouterAgent'
         - $ref: '#/components/schemas/StopOpenRouterAgent'
+        # Complaint pipeline
+        - $ref: '#/components/schemas/StartComplaintPipeline'
       discriminator: type
 
     # ── Server message variants ────────────────────────────────────
@@ -1087,4 +1091,107 @@ components:
         type:
           const: stopOpenRouterAgent
         key:
+          type: string
+
+    # ── Complaint pipeline (structured multi-agent workflow) ───────
+
+    ComplaintRoleInfo:
+      description: One pipeline role (stage) and its assigned model + live status.
+      type: object
+      additionalProperties: false
+      required: [id, label, model]
+      properties:
+        id:
+          type: string
+          description: Role id ('classify' | 'classifyVerify' | 'answer' | 'answerVerify').
+        label:
+          type: string
+        model:
+          type: string
+        status:
+          type: string
+          description: Live status ('idle' | 'active' | 'pass' | 'fail' | 'done').
+
+    ComplaintVerdict:
+      description: A verification step's outcome.
+      type: object
+      additionalProperties: false
+      required: [stage, pass]
+      properties:
+        stage:
+          type: string
+          description: Which verification ('classifyVerify' | 'answerVerify').
+        pass:
+          type: boolean
+        feedback:
+          type: string
+        attempt:
+          type: integer
+
+    ComplaintPipelineState:
+      description: |
+        Full state of the complaint-processing pipeline. Broadcast on every stage
+        transition and on webviewReady.
+      type: object
+      additionalProperties: false
+      required: [type, running, stage]
+      properties:
+        type:
+          const: complaintPipelineState
+        running:
+          type: boolean
+        stage:
+          type: string
+          description: "'idle' | 'classify' | 'classifyVerify' | 'answer' | 'answerVerify' | 'done'"
+        attempt:
+          type: integer
+        maxRetries:
+          type: integer
+        finalState:
+          type: string
+          description: "'완료' | '검토필요' | '오류' (set when stage='done')"
+        complaint:
+          type: string
+        classification:
+          type: string
+        answer:
+          type: string
+        verdicts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComplaintVerdict'
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComplaintRoleInfo'
+
+    StartComplaintPipeline:
+      description: Run the complaint pipeline with the given models and retry budget.
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: startComplaintPipeline
+        retries:
+          type: integer
+          description: Retry budget per verification stage (0-3).
+        complaint:
+          type: string
+          description: Complaint text. Omit to use the built-in sample.
+        models:
+          $ref: '#/components/schemas/ComplaintModels'
+
+    ComplaintModels:
+      description: Model id per pipeline role (any omitted falls back to the default).
+      type: object
+      additionalProperties: false
+      properties:
+        classify:
+          type: string
+        classifyVerify:
+          type: string
+        answer:
+          type: string
+        answerVerify:
           type: string
