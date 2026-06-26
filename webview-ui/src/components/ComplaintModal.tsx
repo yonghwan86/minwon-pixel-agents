@@ -24,6 +24,45 @@ const STAGE_LABEL: Record<string, string> = {
   done: '완료',
 };
 
+const STEP_NUM: Record<string, string> = {
+  classify: '①',
+  classifyVerify: '②',
+  answer: '③',
+  answerVerify: '④',
+};
+
+function roleStatusLabel(status: string | undefined): string {
+  switch (status) {
+    case 'active':
+      return '진행중…';
+    case 'pass':
+      return '통과';
+    case 'fail':
+      return '불합격';
+    case 'done':
+      return '완료';
+    case 'error':
+      return '오류';
+    default:
+      return '대기';
+  }
+}
+
+function roleStatusClass(status: string | undefined): string {
+  switch (status) {
+    case 'active':
+      return 'border-accent text-accent-bright';
+    case 'pass':
+    case 'done':
+      return 'border-border text-accent-bright';
+    case 'fail':
+    case 'error':
+      return 'border-border text-warning';
+    default:
+      return 'border-border text-text-muted';
+  }
+}
+
 const inputClass =
   'bg-active-bg border-2 border-border rounded-none px-8 py-4 text-sm text-text w-full';
 
@@ -69,21 +108,62 @@ export function ComplaintModal({ isOpen, onClose, hasKey, state }: ComplaintModa
     });
   };
 
-  const finalColor =
-    state.finalState === '완료'
-      ? 'text-accent-bright'
+  const done = state.stage === 'done';
+  const isComplete = state.finalState === '완료';
+  const bannerClass = done
+    ? isComplete
+      ? 'border-accent text-accent-bright'
       : state.finalState === '오류'
-        ? 'text-warning'
-        : 'text-text-muted';
+        ? 'border-border text-warning'
+        : 'border-border text-text'
+    : state.running
+      ? 'border-accent text-accent-bright'
+      : 'border-border text-text-muted';
+
+  const bannerText = done
+    ? isComplete
+      ? '✅ 완료 — 최종 답변이 확정되었습니다'
+      : state.finalState === '오류'
+        ? '❌ 오류 — 처리 중 문제가 발생했습니다'
+        : '⚠️ 검토필요 — 검증을 통과하지 못해 사람 확인이 필요합니다'
+    : state.running
+      ? `⏳ 처리 중 — ${STAGE_LABEL[state.stage] ?? state.stage} · 시도 ${state.attempt ?? 1}`
+      : '대기 중 — 아래 “처리 시작”을 누르세요';
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="민원 처리 파이프라인" className="min-w-160">
-      {/* Roles + models */}
+      {/* Big status banner */}
       <div className="px-10 py-4">
-        <div className="text-xs text-text-muted mb-4">단계별 모델 (교차검증)</div>
+        <div className={`border-2 rounded-none px-8 py-6 text-base ${bannerClass}`}>
+          {bannerText}
+        </div>
+      </div>
+
+      {/* Step flow indicator */}
+      <div className="px-10 pb-4 flex items-center gap-4">
+        {(state.roles ?? []).map((r, i) => (
+          <div key={r.id} className="flex items-center gap-4">
+            <div
+              className={`border-2 rounded-none px-6 py-4 text-2xs text-center ${roleStatusClass(r.status)}`}
+            >
+              <div>
+                {STEP_NUM[r.id]} {r.label}
+              </div>
+              <div>{roleStatusLabel(r.status)}</div>
+            </div>
+            {i < (state.roles ?? []).length - 1 && <span className="text-text-muted">→</span>}
+          </div>
+        ))}
+      </div>
+
+      {/* Config: per-role model + retry + start */}
+      <div className="px-10 py-4 border-t border-border">
+        <div className="text-xs text-text-muted mb-4">단계별 모델 (생성↔검증 교차)</div>
         {(state.roles ?? []).map((r) => (
           <div key={r.id} className="flex items-center gap-8 py-2">
-            <span className="text-sm text-text w-96 shrink-0">{r.label}</span>
+            <span className="text-sm text-text w-96 shrink-0">
+              {STEP_NUM[r.id]} {r.label}
+            </span>
             <select
               className={inputClass}
               value={effModel(r.id as RoleId) || r.model}
@@ -96,54 +176,37 @@ export function ComplaintModal({ isOpen, onClose, hasKey, state }: ComplaintModa
                 </option>
               ))}
             </select>
-            {r.status === 'active' && <span className="text-2xs text-accent-bright">●</span>}
-            {r.status === 'pass' && <span className="text-2xs text-accent-bright">✓</span>}
-            {r.status === 'fail' && <span className="text-2xs text-warning">✗</span>}
           </div>
         ))}
-      </div>
-
-      {/* Controls */}
-      <div className="px-10 py-4 border-t border-border flex items-center gap-8">
-        <span className="text-xs text-text-muted">재시도</span>
-        <select
-          className="bg-active-bg border-2 border-border rounded-none px-8 py-4 text-sm text-text"
-          value={retries}
-          disabled={state.running}
-          onChange={(e) => setRetries(parseInt(e.target.value, 10))}
-        >
-          {[0, 1, 2, 3].map((n) => (
-            <option key={n} value={n}>
-              {n}회
-            </option>
-          ))}
-        </select>
-        <div className="flex-1" />
-        <Button
-          variant="accent"
-          size="md"
-          onClick={startPipeline}
-          disabled={!hasKey || state.running}
-          title={hasKey ? '민원 처리 시작' : 'AI Agents에서 API 키를 먼저 저장하세요'}
-        >
-          {state.running ? '처리 중…' : '처리 시작'}
-        </Button>
-      </div>
-
-      {/* Live status */}
-      <div className="px-10 py-4 border-t border-border">
-        <div className="text-sm text-text mb-4">
-          상태:{' '}
-          {state.stage === 'done' ? (
-            <span className={finalColor}>{state.finalState ?? '완료'}</span>
-          ) : (
-            <span className="text-accent-bright">
-              {STAGE_LABEL[state.stage] ?? state.stage}
-              {state.running && ` · 시도 ${state.attempt ?? 1}`}
-            </span>
-          )}
+        <div className="flex items-center gap-8 mt-4">
+          <span className="text-xs text-text-muted">재시도</span>
+          <select
+            className="bg-active-bg border-2 border-border rounded-none px-8 py-4 text-sm text-text"
+            value={retries}
+            disabled={state.running}
+            onChange={(e) => setRetries(parseInt(e.target.value, 10))}
+          >
+            {[0, 1, 2, 3].map((n) => (
+              <option key={n} value={n}>
+                {n}회
+              </option>
+            ))}
+          </select>
+          <div className="flex-1" />
+          <Button
+            variant="accent"
+            size="md"
+            onClick={startPipeline}
+            disabled={!hasKey || state.running}
+            title={hasKey ? '민원 처리 시작' : 'AI Agents에서 API 키를 먼저 저장하세요'}
+          >
+            {state.running ? '처리 중…' : done ? '다시 처리' : '처리 시작'}
+          </Button>
         </div>
+      </div>
 
+      {/* Results */}
+      <div className="px-10 py-4 border-t border-border">
         {state.complaint && (
           <div className="mb-4">
             <div className="text-2xs text-text-muted">민원</div>
@@ -160,8 +223,10 @@ export function ComplaintModal({ isOpen, onClose, hasKey, state }: ComplaintModa
         )}
         {state.answer && (
           <div className="mb-4">
-            <div className="text-2xs text-text-muted">답변 초안</div>
-            <div className="text-2xs text-text whitespace-pre-wrap max-h-192 overflow-y-auto">
+            <div className="text-xs text-accent-bright mb-2">
+              {done && isComplete ? '✅ 최종 답변' : '답변 초안'}
+            </div>
+            <div className="border-2 border-border rounded-none px-8 py-4 text-2xs text-text whitespace-pre-wrap max-h-192 overflow-y-auto">
               {state.answer}
             </div>
           </div>
@@ -172,9 +237,10 @@ export function ComplaintModal({ isOpen, onClose, hasKey, state }: ComplaintModa
             {(state.verdicts ?? []).map((v, i) => (
               <div key={i} className="text-2xs text-text">
                 <span className={v.pass ? 'text-accent-bright' : 'text-warning'}>
-                  {v.pass ? '✓' : '✗'}
+                  {v.pass ? '✓ 통과' : '✗ 불합격'}
                 </span>{' '}
-                {v.stage === 'classifyVerify' ? '분류' : '답변'} (시도 {v.attempt}) — {v.feedback}
+                — {v.stage === 'classifyVerify' ? '분류' : '답변'} 검증 (시도 {v.attempt}):{' '}
+                {v.feedback}
               </div>
             ))}
           </div>
