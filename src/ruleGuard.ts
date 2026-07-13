@@ -9,7 +9,8 @@
  *   회신 지침·감사 기준으로 교체한다.
  */
 
-import type { RuleViolation } from './types.js';
+import { verifyCitations } from './evidence.js';
+import type { EvidenceItem, RuleViolation } from './types.js';
 
 // ─────────────────────────────── PII 마스킹 (접수 게이트용) ───────────────────────────────
 
@@ -98,10 +99,14 @@ function countListItems(text: string): number {
 /**
  * 답변 초안에 규칙 가드를 실행한다. 위반이 없으면 빈 배열.
  * 위반 목록은 그대로 재작성 피드백으로 ③ 답변 생성 에이전트에 주입된다.
+ * @param allowedEvidence 초안에 주입된 근거 목록 — 목록 밖 법령 인용은 환각으로 간주
  */
-export function runRuleGuard(answer: string): RuleViolation[] {
+export function runRuleGuard(answer: string, allowedEvidence: EvidenceItem[] = []): RuleViolation[] {
   const violations: RuleViolation[] = [];
   const trimmed = answer.trim();
+
+  // 인용 역검증 — 초안이 인용한 「법령」 제n조가 허용 근거 목록에 실재하는지 대조
+  violations.push(...verifyCitations(trimmed, allowedEvidence));
 
   for (const f of FORBIDDEN) {
     const m = trimmed.match(f.re);

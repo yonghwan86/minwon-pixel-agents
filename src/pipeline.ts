@@ -13,6 +13,7 @@
 
 import { estimateCostUsd, INTAKE, VERSION, type HarnessConfig } from './config.js';
 import { MAX_TOKENS } from './config.js';
+import { selectEvidence } from './evidence.js';
 import { c, fmtDur, type Logger } from './log.js';
 import { maskPII, runRuleGuard } from './ruleGuard.js';
 import {
@@ -210,6 +211,25 @@ export async function runPipeline(
       return finish('검토필요', `분류가 ${maxAttempts}회 시도에도 검증을 통과하지 못함`);
     }
 
+    // ── [처리 1.5] 근거 선별 — 결정적 코드 (LLM 아님, 같은 입력이면 같은 근거) ──
+    const et = Date.now();
+    const evidence = selectEvidence(config.evidenceBase, input.masked);
+    runlog.evidence = evidence;
+    runlog.stages.push({
+      stage: 'evidence',
+      attempt: 1,
+      durationMs: Date.now() - et,
+      note:
+        evidence.length > 0
+          ? evidence.map((e) => `${e.조항} ${e.제목}`).join(', ')
+          : '해당 근거 없음 — 법령 인용 금지 모드',
+    });
+    log(
+      evidence.length > 0
+        ? `[근거 선별] 규칙기반 → ${evidence.length}건: ${evidence.map((e) => c.cyan(`${e.조항} ${e.제목}`)).join(', ')}`
+        : `[근거 선별] ${c.yellow('해당 근거 없음')} — 초안은 법령 인용 없이 작성`,
+    );
+
     // ── [처리·검증 2] ③ 답변초안 ↔ 규칙 가드 + ④ 루브릭 채점 루프 ──
     let answerOk = false;
     let draftFeedback = '';
@@ -221,14 +241,14 @@ export async function runPipeline(
         'draft',
         'draft',
         attempt,
-        buildDraftMessages(config.org, input.masked, classificationRaw, draftFeedback || undefined),
+        buildDraftMessages(config.org, input.masked, classificationRaw, evidence, draftFeedback || undefined),
       );
       runlog.answer = answer;
       log(`[③ 답변 생성] ${c.cyan(config.models.draft)}${retryNote} → ${fmtDur(Date.now() - dt)} · ${answer.length}자`);
 
       // 이중 관문 1: 규칙 가드 (결정적, 무비용 — 위반 시 루브릭 호출 없이 재작성)
       const gt = Date.now();
-      const violations = runRuleGuard(answer);
+      const violations = runRuleGuard(answer, evidence);
       runlog.stages.push({
         stage: 'ruleGuard',
         attempt,
@@ -258,7 +278,7 @@ export async function runPipeline(
         'rubric',
         'rubric',
         attempt,
-        buildRubricMessages(config.org, input.masked, answer),
+        buildRubricMessages(config.org, input.masked, answer, evidence),
       );
       const score = parseRubric(rubricText);
       if (!score) {

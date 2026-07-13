@@ -67,6 +67,15 @@ function buildAnswerMd(runlog: RunLog): string {
     lines.push('');
   }
 
+  if (runlog.evidence && runlog.evidence.length > 0) {
+    lines.push('## 적용 근거');
+    lines.push('');
+    for (const e of runlog.evidence) {
+      lines.push(`- 「${e.법령}」 ${e.조항}(${e.제목}) — ${e.요지}`);
+    }
+    lines.push('');
+  }
+
   if (runlog.answer) {
     lines.push('## 답변 본문');
     lines.push('');

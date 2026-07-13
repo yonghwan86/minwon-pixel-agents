@@ -102,7 +102,15 @@ function mockClassify(complaint: string): string {
   });
 }
 
-/** 1차 초안 — 규칙 가드에 걸리도록 확정적 기한 약속을 심어둔 위반 버전 */
+/** 근거 블록에서 첫 번째 인용 가능 조항을 뽑는다 (없으면 null → 무인용 초안). */
+function firstEvidenceCitation(userMsg: string): string | null {
+  const idx = userMsg.indexOf('[사용 가능한 근거');
+  if (idx < 0 || userMsg.includes('[사용 가능한 근거 없음]')) return null;
+  const m = userMsg.slice(idx).match(/「[^」]{2,60}」\s*제\s*\d+\s*조(?:의\s*\d+)?/);
+  return m ? m[0].replace(/\s+/g, ' ') : null;
+}
+
+/** 1차 초안 — 확정 약속에 더해 근거 목록에 없는 법령(환각)을 인용한 위반 버전 */
 function mockDraftViolating(): string {
   return [
     '민원인님께,',
@@ -110,18 +118,21 @@ function mockDraftViolating(): string {
     '신고해 주신 내용은 잘 접수하였습니다.',
     '1. 해당 업소에 대한 현장검사를 실시하겠습니다.',
     '2. 반드시 3일 이내에 검사를 완료하겠습니다.',
-    '3. 검사 결과는 즉시 통보해 드리겠습니다.',
+    '3. 「석유품질검사법」 제99조에 따라 검사 결과는 즉시 통보해 드리겠습니다.',
     '',
     '이상입니다.',
   ].join('\n');
 }
 
-/** 2차 초안 — 피드백을 반영한 정상 버전 (모든 규칙 통과) */
-function mockDraftClean(): string {
+/** 2차 초안 — 피드백을 반영한 정상 버전 (제공 근거만 인용, 모든 규칙 통과) */
+function mockDraftClean(cite: string | null): string {
+  const first = cite
+    ? `1. 접수하신 민원은 ${cite}에 따른 검사·확인 대상 여부를 우선 검토하겠습니다.`
+    : '1. 접수하신 민원은 관련 규정에 따른 검사·확인 대상 여부를 우선 검토하겠습니다.';
   return [
     '안녕하십니까. 민원을 접수하여 주셔서 감사합니다. 신고하신 내용에 대해 아래와 같이 안내드립니다.',
     '',
-    '1. 접수하신 민원은 관련 규정에 따른 검사 대상 여부를 우선 검토하겠습니다.',
+    first,
     '2. 검토 결과 검사가 필요하다고 판단되는 경우, 해당 업소에 대한 현장 확인을 관련 절차에 따라 신속히 진행할 예정입니다.',
     '3. 처리 진행 상황과 결과는 접수 시 기재하신 연락 방법을 통해 담당 부서에서 안내드리겠습니다.',
     '',
@@ -159,7 +170,7 @@ export class MockClient implements LlmClient {
         const key = req.tag ?? 'single';
         const n = (this.draftCalls.get(key) ?? 0) + 1;
         this.draftCalls.set(key, n);
-        content = n === 1 ? mockDraftViolating() : mockDraftClean();
+        content = n === 1 ? mockDraftViolating() : mockDraftClean(firstEvidenceCitation(userMsg));
         break;
       }
       case 'rubric': {

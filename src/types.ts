@@ -36,6 +36,18 @@ export interface Classification {
 /** LLM 에이전트 역할 4종 — 생산자 2(classify, draft) + 검증자 2(classifyReview, rubric) */
 export type AgentRole = 'classify' | 'classifyReview' | 'draft' | 'rubric';
 
+/** 법령 지식베이스의 근거 1건 — 결정적 선별기(evidence.ts)가 초안에 주입한다. */
+export interface EvidenceItem {
+  id: string;
+  법령: string;
+  /** 조 단위 표기 (예: "제29조", "제38조의2") */
+  조항: string;
+  제목: string;
+  요지: string;
+  /** 민원 텍스트 매칭용 키워드 */
+  keywords: string[];
+}
+
 /** 역할별 모델 배정. 검증자는 생산자와 다른 계열(provider)이어야 교차검증이 성립한다. */
 export interface RoleModels {
   classify: string;
@@ -86,6 +98,7 @@ export type StageId =
   | 'intake'
   | 'classify'
   | 'classifyReview'
+  | 'evidence'
   | 'draft'
   | 'ruleGuard'
   | 'rubric'
@@ -132,6 +145,8 @@ export interface RunLog {
   classification?: Classification;
   /** 분류 에이전트의 원문 응답 (파싱 실패 진단용) */
   classificationRaw?: string;
+  /** 결정적 선별기가 초안에 주입한 법령 근거 (인용 역검증의 허용 목록) */
+  evidence?: EvidenceItem[];
   /** 최종(마지막) 답변 초안 */
   answer?: string;
   rubric?: RubricScore;

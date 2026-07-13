@@ -1,6 +1,6 @@
 {
   "name": "minwon-harness",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "민원 답변초안 작성 AI 에이전트 하네스 — 입력→처리→검증→출력 (Pipeline + Producer-Reviewer)",
   "type": "module",
   "private": true,
@@ -11,7 +11,8 @@
     "start": "tsx src/cli.ts",
     "demo": "tsx src/cli.ts --file samples/sample-complaint.txt --mock",
     "demo:batch": "tsx src/cli.ts --batch samples/batch-complaints.jsonl --mock",
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.9.0",

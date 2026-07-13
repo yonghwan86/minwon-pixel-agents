@@ -20,6 +20,7 @@ import {
   formatCostUsd,
   type HarnessConfig,
 } from './config.js';
+import { loadEvidenceBase } from './evidence.js';
 import { MockClient, OpenRouterClient } from './llmClient.js';
 import { c } from './log.js';
 import { writeBatchSummary, writeRunOutputs } from './output.js';
@@ -39,6 +40,7 @@ const HELP = `minwon-harness v${VERSION} — 민원 답변초안 작성 AI 에�
   --concurrency <n>          배치 동시 처리 건수 (기본 2)
   --out <dir>                출력 디렉터리 (기본 ./out)
   --org <기관명>             프롬프트·답변서의 기관명 (기본 한국석유관리원)
+  --knowledge <경로>         법령 지식베이스 JSON (기본 knowledge/petro-regulations.json)
   --id <id>                  단건 민원 ID 지정
   --model-classify <id>          ① 분석·분류 모델
   --model-classify-review <id>   ② 분류 검증 모델
@@ -78,6 +80,7 @@ interface CliArgs {
   mock: boolean;
   out: string;
   org?: string;
+  knowledge: string;
   models: Partial<RoleModels>;
   help: boolean;
 }
@@ -88,6 +91,7 @@ function parseArgs(argv: string[]): CliArgs {
     concurrency: 2,
     mock: false,
     out: 'out',
+    knowledge: 'knowledge/petro-regulations.json',
     models: {},
     help: false,
   };
@@ -121,6 +125,9 @@ function parseArgs(argv: string[]): CliArgs {
         break;
       case '--org':
         args.org = next();
+        break;
+      case '--knowledge':
+        args.knowledge = next();
         break;
       case '--model-classify':
         args.models.classify = next();
@@ -271,8 +278,11 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  const evidenceBase = loadEvidenceBase(args.knowledge);
   const config: HarnessConfig = {
     models: { ...DEFAULT_MODELS, ...args.models },
+    evidenceBase,
+    knowledgePath: args.knowledge,
     maxRetries: args.retries,
     rubricThreshold: DEFAULT_RUBRIC_THRESHOLD,
     outDir: args.out,
@@ -286,9 +296,12 @@ async function main(): Promise<void> {
   console.log(
     c.bold(`━━━ minwon-harness v${VERSION} ━━━`) +
       c.dim(
-        ` ${config.mock ? '모의(mock) 모드' : '실 호출(OpenRouter)'} · 재시도 ${config.maxRetries}회 · 기관 ${config.org}`,
+        ` ${config.mock ? '모의(mock) 모드' : '실 호출(OpenRouter)'} · 재시도 ${config.maxRetries}회 · 기관 ${config.org} · 근거 ${evidenceBase.length}건`,
       ),
   );
+  if (evidenceBase.length === 0) {
+    console.log(`${c.yellow('⚠ 지식베이스 없음:')} ${args.knowledge} — 근거 없음 모드(법령 인용 금지)로 실행합니다.`);
+  }
   for (const w of crossCheckWarnings(config.models)) {
     console.log(`${c.yellow('⚠ 교차검증 경고:')} ${w}`);
   }

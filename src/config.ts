@@ -6,9 +6,9 @@
  * 같은 모델은 같은 실수를 잡지 못하기 때문이다.
  */
 
-import type { RoleModels, RubricThreshold } from './types.js';
+import type { EvidenceItem, RoleModels, RubricThreshold } from './types.js';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 
 /** 역할별 기본 모델 (CLI/환경변수로 변경 가능) */
 export const DEFAULT_MODELS: RoleModels = {
@@ -46,6 +46,10 @@ export interface HarnessConfig {
   concurrency: number;
   /** 답변서·프롬프트에 들어가는 기관명 */
   org: string;
+  /** 로드된 법령 지식베이스 (빈 배열이면 근거 없음 모드) */
+  evidenceBase: EvidenceItem[];
+  /** 지식베이스 파일 경로 (로그 표기용) */
+  knowledgePath: string;
   apiKey: string;
   baseUrl: string;
 }
